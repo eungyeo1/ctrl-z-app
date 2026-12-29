@@ -6,7 +6,6 @@ import { useApi } from "@/hooks/useApi";
 import { getSanctionNotice, submitSanctionAppeal } from "@/services/api/notifications";
 import { colors, radius, spacing, typography } from "@/theme";
 import type { ReportReasonCode, SanctionNotice } from "@/types/models";
-import { clock, monthDay } from "@/utils/date";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
@@ -44,15 +43,9 @@ export default function SanctionScreen() {
               <Text style={styles.body}>신고 사유 · {reasonLabels[data.reason] ?? "사유 정보 없음"}</Text>
             </View>
           </Card>
-          <View>
-            <View style={[styles.field, styles.divider]}>
-              <Text style={styles.label}>독서방</Text>
-              <Text style={styles.value}>{data.roomName}</Text>
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>처리 시각</Text>
-              <Text style={styles.value}>{monthDay(data.processedAt)} {clock(data.processedAt)}</Text>
-            </View>
+          <View style={styles.field}>
+            <Text style={styles.label}>독서방</Text>
+            <Text style={styles.value}>{data.roomName}</Text>
           </View>
           {data.rejoinRestricted && (
             <Card variant="tinted" style={styles.restrictionCard} contentStyle={styles.noticeCopy}>
@@ -132,7 +125,6 @@ const styles = StyleSheet.create({
   noticeTitle: { ...typography.uiHeadlineBold, color: colors.textPrimary },
   body: { ...typography.uiBaseRegular, color: colors.textPrimary },
   field: { flexDirection: "row", alignItems: "baseline", gap: spacing.lg, paddingVertical: spacing.md },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   label: { ...typography.uiBaseRegular, color: colors.textSecondary, minWidth: 70 },
   value: { ...typography.uiBaseSemiBold, color: colors.textPrimary, flex: 1 },
   restrictionCard: { backgroundColor: colors.textBackground },

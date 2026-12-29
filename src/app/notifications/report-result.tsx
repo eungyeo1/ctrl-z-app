@@ -6,7 +6,6 @@ import { useApi } from "@/hooks/useApi";
 import { getMemoReportResult } from "@/services/api/notifications";
 import { colors, spacing, typography } from "@/theme";
 import type { MemoReportResult } from "@/types/models";
-import { clock, monthDay } from "@/utils/date";
 import { useLocalSearchParams } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -36,15 +35,9 @@ export default function ReportResultScreen() {
               <Text style={styles.description}>{result.body}</Text>
             </View>
           </Card>
-          <View>
-            <View style={[styles.field, styles.divider]}>
-              <Text style={styles.label}>신고 대상</Text>
-              <Text style={styles.value}>메모</Text>
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>처리 시각</Text>
-              <Text style={styles.value}>{monthDay(data.processedAt)} {clock(data.processedAt)}</Text>
-            </View>
+          <View style={styles.field}>
+            <Text style={styles.label}>신고 대상</Text>
+            <Text style={styles.value}>메모</Text>
           </View>
         </>
       )}
@@ -60,7 +53,6 @@ const styles = StyleSheet.create({
   resultTitle: { ...typography.uiHeadlineBold, color: colors.textPrimary },
   description: { ...typography.uiBaseRegular, color: colors.textPrimary },
   field: { flexDirection: "row", alignItems: "baseline", gap: spacing.lg, paddingVertical: spacing.md },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   label: { ...typography.uiBaseRegular, color: colors.textSecondary, minWidth: 70 },
   value: { ...typography.uiBaseSemiBold, color: colors.textPrimary, flex: 1 },
 });
