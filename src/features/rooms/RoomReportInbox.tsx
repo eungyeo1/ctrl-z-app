@@ -1,28 +1,28 @@
 import { Button, Card } from "@/components/ui";
 import { colors, typography } from "@/theme";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Modal, Pressable, ScrollView, StyleSheet, Text, View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import type { ReportResolution } from "./roomReportsApi";
 
 export type RoomReport = {
   id: string;
   reason: string;
-  excerpt: string;
-  author: string;
+  excerpt?: string;
+  author?: string;
   time: string;
-  status: "PENDING" | "ESCALATED";
+  status: "PENDING" | "ESCALATED" | "RESOLVED";
 };
 
 const sanctions = [
   { id: "WARN", title: "경고", description: "메모 작성자에게 경고를 보냅니다." },
   { id: "DELETE", title: "콘텐츠 삭제", description: "신고된 메모를 삭제합니다." },
-  { id: "KICK", title: "강퇴", description: "작성자를 독서방에서 내보내고 재참여를 제한합니다." },
+  { id: "KICK", title: "강퇴", description: "메모 작성자를 이 독서방에서 내보냅니다." },
 ] as const;
 
-type SanctionAction = (typeof sanctions)[number]["id"];
-export type ReportResolution = { action_type: "REJECT" | SanctionAction };
+export type SanctionAction = (typeof sanctions)[number]["id"];
 
 type Props = {
   reports: RoomReport[];
@@ -32,18 +32,14 @@ type Props = {
 
 export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
   const [selected, setSelected] = useState<RoomReport>();
-  const [sanction, setSanction] = useState<SanctionAction>(sanctions[0].id);
+  const [sanction, setSanction] = useState<SanctionAction>("WARN");
   const [feedback, setFeedback] = useState("");
 
   function resolve(report: RoomReport, resolution: ReportResolution) {
     if (reports.find(({ id }) => id === report.id)?.status !== "PENDING") return;
     onResolve(report.id, resolution);
     setSelected(undefined);
-    setFeedback(
-      resolution.action_type === "REJECT"
-        ? "신고를 반려했어요."
-        : `${sanctions.find(({ id }) => id === resolution.action_type)?.title} 조치를 기록했어요.`,
-    );
+    setFeedback(reportResolutionMessage(resolution));
   }
 
   function goBack() {
@@ -52,77 +48,123 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
   }
 
   return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={goBack}>
+    <ReportInboxModal
+      title={selected ? "제재하기" : "신고함"}
+      onBack={goBack}
+      footer={selected && (
+        <Button size="large" onPress={() => resolve(selected, { action_type: sanction })}>제재 적용하기</Button>
+      )}
+    >
+      {selected ? (
+        <>
+          <ReportNotice>신고 대상에게는 신고자의 정보가 공개되지 않아요.</ReportNotice>
+          <ReportSanctionOptions value={sanction} onChange={setSanction} />
+        </>
+      ) : (
+        <>
+          {!!feedback && <ReportNotice>{feedback}</ReportNotice>}
+          {reports.length === 0 && <ReportNotice>처리할 신고가 없어요.</ReportNotice>}
+          {reports.map((report) => (
+            <ReportInboxCard key={report.id} report={report}>
+              {report.status === "PENDING" && (
+                <View style={styles.actions}>
+                  <Button size="small" variant="secondary" onPress={() => {
+                    setSanction("WARN");
+                    setSelected(report);
+                  }}>제재하기</Button>
+                  <Button size="small" variant="tertiary" onPress={() => resolve(report, { action_type: "REJECT" })}>반려</Button>
+                </View>
+              )}
+            </ReportInboxCard>
+          ))}
+        </>
+      )}
+    </ReportInboxModal>
+  );
+}
+
+export function reportResolutionMessage({ action_type }: ReportResolution) {
+  if (action_type === "REJECT") return "신고를 반려했어요.";
+  return `${sanctions.find(({ id }) => id === action_type)?.title} 조치를 기록했어요.`;
+}
+
+export function ReportNotice({ children }: { children: ReactNode }) {
+  return <Text accessibilityLiveRegion="polite" style={styles.meta}>{children}</Text>;
+}
+
+export function ReportInboxCard({ report, children }: { report: RoomReport; children?: ReactNode }) {
+  return (
+    <Card style={styles.surface} contentStyle={styles.reportCard}>
+      <View style={styles.reportHeading}>
+        <Text style={styles.label}>{report.reason}</Text>
+        {report.time !== "" && <Text style={styles.meta}>{report.time}</Text>}
+      </View>
+      {report.excerpt !== undefined && <Text style={styles.meta}>{report.excerpt}</Text>}
+      {report.author !== undefined && (
+        <Text style={styles.meta}>메모 작성자 · {report.author} / 신고자 정보 비공개</Text>
+      )}
+      {report.status === "ESCALATED" && <Text style={styles.status}>운영자 검토 중</Text>}
+      {report.status === "RESOLVED" && <Text style={styles.status}>처리 완료</Text>}
+      {children}
+    </Card>
+  );
+}
+
+type SanctionOptionsProps = {
+  value: SanctionAction;
+  onChange: (value: SanctionAction) => void;
+  disabled?: boolean;
+};
+
+export function ReportSanctionOptions({ value, onChange, disabled }: SanctionOptionsProps) {
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel="제재 유형" style={styles.options}>
+      {sanctions.map((option) => {
+        const checked = value === option.id;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityState={{ checked, disabled }}
+            disabled={disabled}
+            onPress={() => onChange(option.id)}
+            style={[styles.surface, styles.option, checked && styles.selected]}
+          >
+            <View style={[styles.radio, checked && styles.selectedRadio]}>
+              {checked && <View style={styles.dot} />}
+            </View>
+            <View style={styles.optionCopy}>
+              <Text style={styles.label}>{option.title}</Text>
+              <Text style={checked ? styles.body : styles.meta}>{option.description}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+type ModalProps = {
+  title: string;
+  onBack: () => void;
+  busy?: boolean;
+  footer?: ReactNode;
+  children: ReactNode;
+};
+
+export function ReportInboxModal({ title, onBack, busy, footer, children }: ModalProps) {
+  return (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={onBack}>
       <SafeAreaProvider style={styles.screen}>
         <SafeAreaView style={styles.safeArea}>
-          <View style={styles.screen}>
-            <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={goBack} style={styles.back}>
-              <View style={styles.chevron} />
-            </Pressable>
-            <ScrollView key={selected ? selected.id : "inbox"} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <Text accessibilityRole="header" style={styles.title}>{selected ? "제재하기" : "신고함"}</Text>
-              {selected ? (
-                <>
-                  <Text style={styles.meta}>신고 대상에게는 신고자의 정보가 공개되지 않아요.</Text>
-                  <View accessibilityRole="radiogroup" accessibilityLabel="제재 유형" style={styles.options}>
-                    {sanctions.map((option) => {
-                      const checked = sanction === option.id;
-                      return (
-                        <Pressable
-                          key={option.id}
-                          accessibilityRole="radio"
-                          accessibilityState={{ checked }}
-                          onPress={() => setSanction(option.id)}
-                          style={[styles.surface, styles.option, checked && styles.selected]}
-                        >
-                          <View style={[styles.radio, checked && styles.selectedRadio]}>
-                            {checked && <View style={styles.dot} />}
-                          </View>
-                          <View style={styles.optionCopy}>
-                            <Text style={styles.label}>{option.title}</Text>
-                            <Text style={checked ? styles.body : styles.meta}>{option.description}</Text>
-                          </View>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </>
-              ) : (
-                <>
-                  {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.body}>{feedback}</Text>}
-                  {reports.length === 0 && <Text style={styles.meta}>처리할 신고가 없어요.</Text>}
-                  {reports.map((report) => (
-                    <Card key={report.id} style={styles.surface} contentStyle={styles.reportCard}>
-                      <View style={styles.reportHeading}>
-                        <Text style={styles.label}>{report.reason}</Text>
-                        <Text style={styles.meta}>{report.time}</Text>
-                      </View>
-                      <Text style={styles.meta}>{report.excerpt}</Text>
-                      <Text style={styles.meta}>메모 작성자 · {report.author} / 신고자 정보 비공개</Text>
-                      {report.status === "ESCALATED" ? (
-                        <Text style={styles.status}>운영자 검토 중</Text>
-                      ) : (
-                        <View style={styles.actions}>
-                          <Button size="small" variant="secondary" onPress={() => {
-                            setSanction(sanctions[0].id);
-                            setSelected(report);
-                          }}>제재하기</Button>
-                          <Button size="small" variant="tertiary" onPress={() => resolve(report, { action_type: "REJECT" })}>반려</Button>
-                        </View>
-                      )}
-                    </Card>
-                  ))}
-                </>
-              )}
-            </ScrollView>
-            {selected && (
-              <View style={styles.footer}>
-                <Button size="large" onPress={() => resolve(selected, { action_type: sanction })}>
-                  제재 적용하기
-                </Button>
-              </View>
-            )}
-          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="뒤로" disabled={busy} onPress={onBack} style={styles.back}>
+            <View style={styles.chevron} />
+          </Pressable>
+          <ScrollView key={title} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+            {children}
+          </ScrollView>
+          {footer && <View style={styles.footer}>{footer}</View>}
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>

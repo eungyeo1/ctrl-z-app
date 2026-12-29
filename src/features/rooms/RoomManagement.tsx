@@ -3,7 +3,9 @@ import { colors, typography } from "@/theme";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { RoomReportInbox, type ReportResolution, type RoomReport } from "./RoomReportInbox";
+import { RoomReportInbox, type RoomReport } from "./RoomReportInbox";
+import { ServerRoomReportInbox } from "./ServerRoomReportInbox";
+import type { ReportResolution, RoomReportServer } from "./roomReportsApi";
 
 export type ManagementPage = "owner" | "members" | "transfer";
 
@@ -51,9 +53,10 @@ type Props = {
   roomTitle: string;
   page: ManagementPage;
   onPageChange: (page: ManagementPage) => void;
+  reportServer?: RoomReportServer;
 };
 
-export function RoomManagement({ roomTitle, page, onPageChange }: Props) {
+export function RoomManagement({ roomTitle, page, onPageChange, reportServer }: Props) {
   const [members, setMembers] = useState(sampleMembers);
   const [kickTarget, setKickTarget] = useState<string>();
   const [selectedId, setSelectedId] = useState<string>();
@@ -62,6 +65,7 @@ export function RoomManagement({ roomTitle, page, onPageChange }: Props) {
   const [inboxOpen, setInboxOpen] = useState(false);
   const [resolutions, setResolutions] = useState<Record<string, ReportResolution>>({});
   const pendingReports = sampleReports.filter(({ id }) => !resolutions[id]);
+  const reportMenuDescription = reportServer ? "신고 목록 · 처리" : `접수된 신고 ${pendingReports.length}건`;
   const pendingMember = members.find((member) => member.id === pendingId);
   const selectedMember = members.find((member) => member.id === selectedId);
 
@@ -113,7 +117,7 @@ export function RoomManagement({ roomTitle, page, onPageChange }: Props) {
                 <MenuIcon kind={item.icon} />
                 <View style={styles.copy}>
                   <Text style={[styles.menuTitle, item.icon === "delete" && styles.danger]}>{item.title}</Text>
-                  <Text style={styles.meta}>{item.title === "신고함" ? `접수된 신고 ${pendingReports.length}건` : item.description}</Text>
+                  <Text style={styles.meta}>{item.title === "신고함" ? reportMenuDescription : item.description}</Text>
                 </View>
                 <View style={styles.next} />
               </Pressable>
@@ -121,13 +125,15 @@ export function RoomManagement({ roomTitle, page, onPageChange }: Props) {
           </View>
           {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
         </ScrollView>
-        {inboxOpen && (
+        {inboxOpen && (reportServer ? (
+          <ServerRoomReportInbox key={reportServer.roomId} {...reportServer} onClose={() => setInboxOpen(false)} />
+        ) : (
           <RoomReportInbox
             reports={pendingReports}
             onClose={() => setInboxOpen(false)}
             onResolve={(id, resolution) => setResolutions((current) => ({ ...current, [id]: resolution }))}
           />
-        )}
+        ))}
       </>
     );
   }

@@ -42,3 +42,18 @@ SOLUX 26-2 Ctrl+Z 팀의 앱 프로젝트입니다. (Expo + React Native + TypeS
 - 라이브러리는 `npx expo install <패키지>` 로 설치합니다. (SDK 버전에 맞는 버전으로 설치됨)
 - 색상·간격·글자 크기는 `@/theme` 의 디자인 토큰을 사용합니다.
 - 커밋 전에 `npm run lint` 로 코드 검사를 해 주세요.
+
+## 방장 신고함 연동 (S-45)
+
+인증된 방장 화면에서 실제 독서방 ID와 공통 API 클라이언트의 `request`를 넘겨 주세요. `request`는 기본 주소의 `/api` 뒤에 요청 경로를 붙이고 로그인 토큰을 전달합니다.
+
+```tsx
+<RoomManagement
+  roomTitle={roomTitle}
+  page={page}
+  onPageChange={setPage}
+  reportServer={{ roomId: bookroomId, request }}
+/>
+```
+
+기존 방장 화면의 메뉴를 사용하는 경우 신고함이 열릴 때 `<ServerRoomReportInbox roomId={bookroomId} request={request} onClose={closeInbox} />`를 렌더링해도 됩니다. `reportServer`를 생략한 기존 미리보기 경로에서는 목업을 표시합니다.
