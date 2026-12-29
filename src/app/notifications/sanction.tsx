@@ -53,7 +53,7 @@ export default function SanctionScreen() {
               <Text style={styles.body}>현재 이 독서방에 다시 참여할 수 없어요.</Text>
             </Card>
           )}
-          <AppealForm key={data.reportId} notice={data} />
+          {data.action !== "expulsion" && <AppealForm key={data.reportId} notice={data} />}
         </>
       )}
     </Screen>
