@@ -31,7 +31,7 @@ export default function SanctionScreen() {
       ) : (
         <>
           <Card style={styles.noticeCard} contentStyle={styles.noticeContent}>
-            <Icon name="shield-outline" color={colors.primary} size={26} />
+            <Icon name={data.action === "warning" ? "warning-outline" : "shield-outline"} color={colors.primary} size={26} />
             <View style={styles.noticeCopy}>
               <Text style={styles.noticeTitle}>{actionLabels[data.action]}</Text>
               <Text style={styles.body}>{data.reason}</Text>
