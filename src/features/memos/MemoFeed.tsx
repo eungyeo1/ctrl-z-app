@@ -1,6 +1,7 @@
 import { Dropdown, MemoCard, SpoilerMemoCard, type MemoCardContent } from "@/components/ui";
 import { MemoComposer, type MemoDraft } from "@/features/memos/MemoComposer";
 import { MemoReport, type MemoReportDraft } from "@/features/memos/MemoReport";
+import { SummaryRetry, summaryCooldownMs, summaryRetryLimit } from "@/features/memos/SummaryRetry";
 import { colors, typography } from "@/theme";
 import { Image } from "expo-image";
 import { useRef, useState, type ComponentRef } from "react";
@@ -18,6 +19,7 @@ type Memo = MemoCardContent & {
   spoiler?: boolean;
   attachmentUri?: string;
   summary?: string;
+  summaryRetryPreview?: boolean;
 };
 
 const initialMemos: Memo[] = [
@@ -55,6 +57,19 @@ const initialMemos: Memo[] = [
     body: "슬픔과 아름다움이 함께 담긴 문장이 기억에 남아요.",
     related: [],
   },
+  {
+    id: 4,
+    author: "민경",
+    chapter: 1,
+    location: "1장 《구출대》 · 82p",
+    body: "짧은 대화만으로 두 사람의 거리감이 느껴졌어요.",
+    related: [
+      { author: "민경", location: "82p", body: "말을 아끼는 두 사람이 서로를 대하는 태도가 인상적이었어요." },
+      { author: "우재", location: "82p", body: "같은 장면에서 대답보다 침묵이 더 길게 남았어요." },
+    ],
+    summary: "두 독자는 짧은 대화와 침묵이 인물 사이의 거리감을 드러낸다고 보았어요.",
+    summaryRetryPreview: true,
+  },
 ];
 
 const sortOptions = [
@@ -66,6 +81,12 @@ const sortOptions = [
 const reportMenuWidth = 76;
 const reportMenuHeight = 36;
 const reportMenuMargin = 12;
+
+type SummaryRetryState = {
+  attempts: number;
+  retryAt?: number;
+  recovered?: boolean;
+};
 
 function MemoOptions({ author, onOpen, expanded }: {
   author: string;
@@ -106,6 +127,8 @@ export function MemoFeed() {
   const [reportTarget, setReportTarget] = useState<string>();
   const [reportMenu, setReportMenu] = useState<{ target: string; right: number; bottom: number; ownedMemo?: Memo }>();
   const [reports, setReports] = useState<Record<string, MemoReportDraft>>({});
+  const [summaryRetries, setSummaryRetries] = useState<Record<number, SummaryRetryState>>({});
+  const detailRetry = detail ? summaryRetries[detail.id] : undefined;
   const feedScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const sortedMemos = [...memos].sort((a, b) => {
     if (sort === "latest") return b.id - a.id;
@@ -115,6 +138,26 @@ export function MemoFeed() {
 
   function closeModal() {
     setRevealTarget(null);
+  }
+
+  function retrySummary(memoId: number) {
+    const now = Date.now();
+    setSummaryRetries((current) => {
+      const previous = current[memoId];
+      if (previous?.recovered || (previous?.retryAt && now < previous.retryAt)) return current;
+
+      // 실패 상태 확인용 목업은 3회 실패 후 쿨다운을 거쳐 요약을 반환합니다.
+      if (previous?.retryAt) return { ...current, [memoId]: { attempts: 0, recovered: true } };
+
+      const attempts = (previous?.attempts ?? 0) + 1;
+      return {
+        ...current,
+        [memoId]: {
+          attempts,
+          retryAt: attempts === summaryRetryLimit ? now + summaryCooldownMs : undefined,
+        },
+      };
+    });
   }
 
   function saveDraft(draft: MemoDraft) {
@@ -226,8 +269,19 @@ export function MemoFeed() {
                 />
                 <Text style={styles.summaryTitle}>AI 의견 요약</Text>
               </View>
-              <Text style={styles.summaryBody}>{detail.summary}</Text>
-              <Text style={styles.location}>{detail.related.length}개의 메모 기반</Text>
+              {detail.summaryRetryPreview && !detailRetry?.recovered ? (
+                <SummaryRetry
+                  key={detailRetry?.retryAt ?? detail.id}
+                  attempts={detailRetry?.attempts ?? 0}
+                  retryAt={detailRetry?.retryAt}
+                  onRetry={() => retrySummary(detail.id)}
+                />
+              ) : (
+                <>
+                  <Text style={styles.summaryBody}>{detail.summary}</Text>
+                  <Text style={styles.location}>{detail.related.length}개의 메모 기반</Text>
+                </>
+              )}
             </View>
           )}
           <Text style={styles.location}>모아진 생각 {detail.related.length}개</Text>
