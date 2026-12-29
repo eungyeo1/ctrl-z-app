@@ -142,6 +142,7 @@ export type NotificationType =
   | "comment"
   | "reply"
   | "report"
+  | "sanction"
   | "deadline"
   | "roomSetting"
   | "bookRequest"
@@ -152,6 +153,16 @@ export type MemoReportResult = {
   processedAt: string;
 };
 
+export type SanctionNotice = {
+  reportId: string;
+  action: "warning" | "removed" | "expulsion";
+  reason: string;
+  processedAt: string;
+  roomName: string;
+  rejoinRestricted?: boolean;
+  appealSubmitted?: boolean;
+};
+
 export interface AppNotification {
   id: string;
   type: NotificationType;
@@ -160,6 +171,7 @@ export interface AppNotification {
   createdAt: string; // ISO
   read: boolean;
   memoReportResult?: MemoReportResult;
+  sanctionNotice?: SanctionNotice;
   // 누르면 이동할 화면 (S-51-2 딥링크)
   link?: Href;
 }

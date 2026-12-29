@@ -18,6 +18,7 @@ const typeIcon: Record<NotificationType, IconName> = {
   comment: "chatbubble-outline",
   reply: "chatbubbles-outline",
   report: "shield-checkmark-outline",
+  sanction: "shield-outline",
   deadline: "alarm-outline",
   roomSetting: "settings-outline",
   bookRequest: "book-outline",
