@@ -18,7 +18,7 @@ const typeIcon: Record<NotificationType, IconName> = {
   comment: "chatbubble-outline",
   reply: "chatbubbles-outline",
   report: "shield-checkmark-outline",
-  sanction: "shield-outline",
+  sanction: "warning-outline",
   deadline: "alarm-outline",
   roomSetting: "settings-outline",
   bookRequest: "book-outline",
@@ -72,11 +72,7 @@ export default function Notifications() {
               style={({ pressed }) => [styles.item, !item.read && styles.itemUnread, pressed && styles.pressed]}
             >
               <View style={styles.iconCircle}>
-                <Icon
-                  name={item.sanctionNotice?.action === "warning" ? "warning-outline" : typeIcon[item.type]}
-                  size={18}
-                  color={colors.primary}
-                />
+                <Icon name={typeIcon[item.type]} size={18} color={colors.primary} />
               </View>
               <View style={styles.text}>
                 <View style={styles.titleRow}>
