@@ -8,7 +8,7 @@ import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 const chapters = [
   { value: "1", label: "1장 《구출대》" },
@@ -30,14 +30,16 @@ export type MemoDraft = {
 type Props = {
   onClose: () => void;
   onSave: (draft: MemoDraft) => void;
+  initialDraft?: Partial<MemoDraft>;
+  embedded?: boolean;
 };
 
-export function MemoComposer({ onClose, onSave }: Props) {
-  const [chapter, setChapter] = useState(chapters[0].value);
-  const [quote, setQuote] = useState("");
-  const [body, setBody] = useState("");
-  const [spoiler, setSpoiler] = useState(false);
-  const [attachmentUri, setAttachmentUri] = useState<string>();
+export function MemoComposer({ onClose, onSave, initialDraft, embedded }: Props) {
+  const [chapter, setChapter] = useState(initialDraft?.chapter?.toString() ?? chapters[0].value);
+  const [quote, setQuote] = useState(initialDraft?.quote ?? "");
+  const [body, setBody] = useState(initialDraft?.body ?? "");
+  const [spoiler, setSpoiler] = useState(initialDraft?.spoiler ?? false);
+  const [attachmentUri, setAttachmentUri] = useState(initialDraft?.attachmentUri);
   const [quotePhoto, setQuotePhoto] = useState<QuotePhoto>();
   const [photoMenu, setPhotoMenu] = useState(false);
   const [photoError, setPhotoError] = useState("");
@@ -96,8 +98,7 @@ export function MemoComposer({ onClose, onSave }: Props) {
     });
   }
 
-  return (
-    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={goBack}>
+  const content = (
       <SafeAreaView style={styles.screen}>
         <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={goBack} style={styles.back}>
@@ -114,7 +115,7 @@ export function MemoComposer({ onClose, onSave }: Props) {
             />
           ) : (
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-              <Text style={styles.title}>메모 작성</Text>
+              <Text style={styles.title}>{initialDraft ? "메모 수정" : "메모 작성"}</Text>
               <View style={styles.field}>
                 <Text style={styles.label}>챕터</Text>
                 <Dropdown options={chapters} value={chapter} onValueChange={setChapter} />
@@ -191,6 +192,13 @@ export function MemoComposer({ onClose, onSave }: Props) {
           )}
         </KeyboardAvoidingView>
       </SafeAreaView>
+  );
+
+  return embedded ? (
+    <SafeAreaProvider style={styles.screen}>{content}</SafeAreaProvider>
+  ) : (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={goBack}>
+      {content}
     </Modal>
   );
 }

@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Memo = MemoCardContent & {
   id: number;
+  owned?: boolean;
   chapter: number;
   related: MemoCardContent[];
   locked?: boolean;
@@ -90,8 +91,10 @@ export function MemoFeed() {
   const [detail, setDetail] = useState<Memo | null>(null);
   const [revealTarget, setRevealTarget] = useState<Memo | null>(null);
   const [writing, setWriting] = useState(false);
+  const [editing, setEditing] = useState<Memo>();
+  const [deleting, setDeleting] = useState<Memo>();
   const [reportTarget, setReportTarget] = useState<string>();
-  const [reportMenu, setReportMenu] = useState<{ target: string; right: number; bottom: number }>();
+  const [reportMenu, setReportMenu] = useState<{ target: string; right: number; bottom: number; ownedMemo?: Memo }>();
   const [reports, setReports] = useState<Record<string, MemoReportDraft>>({});
   const feedScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const sortedMemos = [...memos].sort((a, b) => {
@@ -106,7 +109,7 @@ export function MemoFeed() {
 
   function saveDraft(draft: MemoDraft) {
     setMemos((current) => [
-      { ...draft, id: Math.max(...current.map((memo) => memo.id)) + 1, author: "나", related: [] },
+      { ...draft, id: Math.max(0, ...current.map((memo) => memo.id)) + 1, author: "나", owned: true, related: [] },
       ...current,
     ]);
     setSort("latest");
@@ -120,17 +123,31 @@ export function MemoFeed() {
     setReportTarget(undefined);
   }
 
-  function reportActions(target: string, author: string) {
-    if (reports[target]) {
+  function saveEdit(draft: MemoDraft) {
+    if (!editing?.owned) return;
+    setMemos((current) => current.map((memo) =>
+      memo.owned && memo.id === editing.id ? { ...memo, ...draft } : memo,
+    ));
+    setEditing(undefined);
+  }
+
+  function deleteMemo() {
+    if (!deleting?.owned) return;
+    setMemos((current) => current.filter((memo) => !memo.owned || memo.id !== deleting.id));
+    setDeleting(undefined);
+  }
+
+  function memoActions(target: string, author: string, memo?: Memo) {
+    const ownedMemo = memo?.owned ? memo : undefined;
+    if (!ownedMemo && reports[target]) {
       return { notice: <Text accessibilityLiveRegion="polite" style={styles.location}>신고가 이 화면에 임시 저장됐어요.</Text> };
     }
-    if (author === "나") return {};
     return {
       headerAction: (
         <MemoOptions
           author={author}
           expanded={reportMenu?.target === target}
-          onOpen={(right, bottom) => setReportMenu({ target, right, bottom })}
+          onOpen={(right, bottom) => setReportMenu({ target, right, bottom, ownedMemo })}
         />
       ),
     };
@@ -164,7 +181,7 @@ export function MemoFeed() {
               avatarColor={memo.id === 1 ? colors.memoAvatarBlue : colors.memoAvatarSand}
               spoiler={memo.spoiler}
               stacked={memo.related.length > 0}
-              {...reportActions(`memo:${memo.id}`, memo.author)}
+              {...memoActions(`memo:${memo.id}`, memo.author, memo)}
               footer={memo.related.length > 0 && (
                   <Pressable accessibilityRole="button" style={styles.related} onPress={() => setDetail(memo)}>
                     <View style={styles.relatedAvatars}>
@@ -211,7 +228,7 @@ export function MemoFeed() {
                 key={target}
                 memo={memo}
                 avatarColor={index === 0 ? colors.memoAvatarRose : colors.memoAvatarSand}
-                {...reportActions(target, memo.author)}
+                {...memoActions(target, memo.author)}
               />
             );
           })}
@@ -230,10 +247,12 @@ export function MemoFeed() {
       <Modal
         transparent
         statusBarTranslucent
-        visible={reportMenu !== undefined || reportTarget !== undefined}
+        visible={!!(reportMenu || reportTarget || editing || deleting)}
         onRequestClose={() => {
           setReportMenu(undefined);
           setReportTarget(undefined);
+          setEditing(undefined);
+          setDeleting(undefined);
         }}
       >
         {reportMenu ? (
@@ -244,19 +263,51 @@ export function MemoFeed() {
               style={StyleSheet.absoluteFill}
               onPress={() => setReportMenu(undefined)}
             />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setReportTarget(reportMenu.target);
-                setReportMenu(undefined);
-              }}
+            <View
               style={[styles.reportMenu, {
                 left: Math.max(reportMenuMargin, Math.min(reportMenu.right, windowWidth - reportMenuMargin) - reportMenuWidth),
-                top: Math.max(0, Math.min(reportMenu.bottom, windowHeight - reportMenuHeight - reportMenuMargin)),
+                top: Math.max(0, Math.min(reportMenu.bottom, windowHeight - reportMenuHeight * (reportMenu.ownedMemo ? 2 : 1) - reportMenuMargin)),
               }]}
             >
-              <Text style={styles.reportMenuLabel}>신고하기</Text>
-            </Pressable>
+              {reportMenu.ownedMemo ? (
+                <>
+                  <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                    setEditing(reportMenu.ownedMemo);
+                    setReportMenu(undefined);
+                  }}>
+                    <Text style={styles.editMenuLabel}>수정하기</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                    setDeleting(reportMenu.ownedMemo);
+                    setReportMenu(undefined);
+                  }}>
+                    <Text style={styles.reportMenuLabel}>삭제하기</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                  setReportTarget(reportMenu.target);
+                  setReportMenu(undefined);
+                }}>
+                  <Text style={styles.reportMenuLabel}>신고하기</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+        ) : editing ? (
+          <MemoComposer embedded initialDraft={editing} onClose={() => setEditing(undefined)} onSave={saveEdit} />
+        ) : deleting ? (
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modal}>
+              <Text style={styles.title}>메모를 삭제할까요?</Text>
+              <Text style={styles.body}>삭제한 메모는 되돌릴 수 없어요.</Text>
+              <Pressable accessibilityRole="button" style={styles.modalButton} onPress={deleteMemo}>
+                <Text style={styles.reportMenuLabel}>삭제하기</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={styles.modalButton} onPress={() => setDeleting(undefined)}>
+                <Text style={styles.actionText}>취소</Text>
+              </Pressable>
+            </View>
           </View>
         ) : reportTarget !== undefined && (
           <MemoReport onClose={() => setReportTarget(undefined)} onSubmit={saveReport} />
@@ -315,10 +366,12 @@ const styles = StyleSheet.create({
   reportButton: { width: 44, minHeight: 44, marginRight: -10, alignItems: "center", justifyContent: "center", gap: 3 },
   menuDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textPrimary },
   reportMenu: {
-    position: "absolute", width: reportMenuWidth, minHeight: reportMenuHeight,
-    alignItems: "center", justifyContent: "center", backgroundColor: colors.background, borderRadius: 6,
+    position: "absolute", width: reportMenuWidth,
+    backgroundColor: colors.background, borderRadius: 6,
     borderWidth: 1, borderColor: colors.border,
   },
+  menuAction: { minHeight: reportMenuHeight, alignItems: "center", justifyContent: "center" },
+  editMenuLabel: { ...typography.uiSmallSemiBold, color: colors.textPrimary },
   reportMenuLabel: { ...typography.uiSmallSemiBold, color: colors.error },
   avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.memoAvatarBlue },
   location: { ...typography.xsmallRegular, color: colors.textSecondary },
