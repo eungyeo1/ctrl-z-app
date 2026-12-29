@@ -53,6 +53,7 @@ export const colors = {
   memoAvatarRose: "#CE8D98",
   memoAvatarSand: "#BFB49E",
   memberAvatarOlive: "#D3D0B0",
+  reportSanctionSelected: "#EBC9CD",
   memoLocked: "#9EA9A6",
   memoLockedPlaceholder: "#8D9895",
   shadow: palette.neutral10,

@@ -3,6 +3,7 @@ import { colors, typography } from "@/theme";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { RoomReportInbox, type ReportResolution, type RoomReport } from "./RoomReportInbox";
 
 export type ManagementPage = "owner" | "members" | "transfer";
 
@@ -20,10 +21,18 @@ const sampleMembers: Member[] = [
   { id: "jihwan", name: "지환", progress: "진행 기록 없음 · 쉬는 중", activity: "쉬는 중 · 최근 활동 4일 전", color: colors.memoAvatarBlue },
 ];
 
+const sampleReports: RoomReport[] = [{
+  id: "sample-memo-report",
+  reason: "비방 · 혐오 표현",
+  excerpt: "이 정도도 이해 못 하면 책을 왜 읽어요?",
+  author: "지환",
+  time: "오늘 14:20",
+}];
+
 const menu = [
   { title: "방 설정 수정", description: "이름 · 소개 · 정원 · 기간 · 규칙", icon: "edit" },
   { title: "멤버 관리", description: "참여자 목록 · 강퇴", icon: "member" },
-  { title: "신고함", description: "접수된 신고 0건", icon: "member" },
+  { title: "신고함", icon: "member" },
   { title: "방 삭제", description: "되돌릴 수 없어요", icon: "delete" },
 ] as const;
 
@@ -39,6 +48,9 @@ export function RoomManagement({ roomTitle, page, onPageChange }: Props) {
   const [selectedId, setSelectedId] = useState<string>();
   const [pendingId, setPendingId] = useState<string>();
   const [feedback, setFeedback] = useState("");
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [resolutions, setResolutions] = useState<Record<string, ReportResolution>>({});
+  const pendingReports = sampleReports.filter(({ id }) => !resolutions[id]);
   const pendingMember = members.find((member) => member.id === pendingId);
   const selectedMember = members.find((member) => member.id === selectedId);
 
@@ -59,41 +71,53 @@ export function RoomManagement({ roomTitle, page, onPageChange }: Props) {
 
   if (page === "owner") {
     return (
-      <ScrollView key={page} contentContainerStyle={[styles.content, styles.ownerContent]}>
-        <View style={styles.intro}>
-          <View style={styles.crown}>
-            <View style={styles.crownPoint} />
-            <View style={styles.crownPoint} />
+      <>
+        <ScrollView key={page} contentContainerStyle={[styles.content, styles.ownerContent]}>
+          <View style={styles.intro}>
+            <View style={styles.crown}>
+              <View style={styles.crownPoint} />
+              <View style={styles.crownPoint} />
+            </View>
+            <Text style={styles.body}>{roomTitle}의 방장이에요.{"\n"}아래에서 방을 관리할 수 있어요.</Text>
           </View>
-          <Text style={styles.body}>{roomTitle}의 방장이에요.{"\n"}아래에서 방을 관리할 수 있어요.</Text>
-        </View>
-        <View style={styles.menu}>
-          {menu.map((item, index) => (
-            <Pressable
-              accessibilityRole="button"
-              key={item.title}
-              onPress={() => {
-                if (item.title === "멤버 관리") {
-                  setKickTarget(undefined);
-                  setFeedback("");
-                  onPageChange("members");
-                } else {
-                  setFeedback(item.title === "신고함" ? "접수된 신고가 없어요." : `${item.title} 화면은 아직 연결되지 않았어요.`);
-                }
-              }}
-              style={({ pressed }) => [styles.menuRow, index > 0 && styles.separator, pressed && styles.pressed]}
-            >
-              <MenuIcon kind={item.icon} />
-              <View style={styles.copy}>
-                <Text style={[styles.menuTitle, item.icon === "delete" && styles.danger]}>{item.title}</Text>
-                <Text style={styles.meta}>{item.description}</Text>
-              </View>
-              <View style={styles.next} />
-            </Pressable>
-          ))}
-        </View>
-        {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
-      </ScrollView>
+          <View style={styles.menu}>
+            {menu.map((item, index) => (
+              <Pressable
+                accessibilityRole="button"
+                key={item.title}
+                onPress={() => {
+                  if (item.title === "멤버 관리") {
+                    setKickTarget(undefined);
+                    setFeedback("");
+                    onPageChange("members");
+                  } else if (item.title === "신고함") {
+                    setFeedback("");
+                    setInboxOpen(true);
+                  } else {
+                    setFeedback(`${item.title} 화면은 아직 연결되지 않았어요.`);
+                  }
+                }}
+                style={({ pressed }) => [styles.menuRow, index > 0 && styles.separator, pressed && styles.pressed]}
+              >
+                <MenuIcon kind={item.icon} />
+                <View style={styles.copy}>
+                  <Text style={[styles.menuTitle, item.icon === "delete" && styles.danger]}>{item.title}</Text>
+                  <Text style={styles.meta}>{item.title === "신고함" ? `접수된 신고 ${pendingReports.length}건` : item.description}</Text>
+                </View>
+                <View style={styles.next} />
+              </Pressable>
+            ))}
+          </View>
+          {!!feedback && <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
+        </ScrollView>
+        {inboxOpen && (
+          <RoomReportInbox
+            reports={pendingReports}
+            onClose={() => setInboxOpen(false)}
+            onResolve={(id, resolution) => setResolutions((current) => ({ ...current, [id]: resolution }))}
+          />
+        )}
+      </>
     );
   }
 
