@@ -12,6 +12,7 @@ export type RoomReport = {
   excerpt: string;
   author: string;
   time: string;
+  status: "PENDING" | "ESCALATED";
 };
 
 const sanctions = [
@@ -35,6 +36,7 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
   const [feedback, setFeedback] = useState("");
 
   function resolve(report: RoomReport, resolution: ReportResolution) {
+    if (reports.find(({ id }) => id === report.id)?.status !== "PENDING") return;
     onResolve(report.id, resolution);
     setSelected(undefined);
     setFeedback(
@@ -97,13 +99,17 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
                       </View>
                       <Text style={styles.meta}>{report.excerpt}</Text>
                       <Text style={styles.meta}>메모 작성자 · {report.author} / 신고자 정보 비공개</Text>
-                      <View style={styles.actions}>
-                        <Button size="small" variant="secondary" onPress={() => {
-                          setSanction(sanctions[0].id);
-                          setSelected(report);
-                        }}>제재하기</Button>
-                        <Button size="small" variant="tertiary" onPress={() => resolve(report, { action_type: "REJECT" })}>반려</Button>
-                      </View>
+                      {report.status === "ESCALATED" ? (
+                        <Text style={styles.status}>운영자 검토 중</Text>
+                      ) : (
+                        <View style={styles.actions}>
+                          <Button size="small" variant="secondary" onPress={() => {
+                            setSanction(sanctions[0].id);
+                            setSelected(report);
+                          }}>제재하기</Button>
+                          <Button size="small" variant="tertiary" onPress={() => resolve(report, { action_type: "REJECT" })}>반려</Button>
+                        </View>
+                      )}
                     </Card>
                   ))}
                 </>
@@ -140,6 +146,7 @@ const styles = StyleSheet.create({
   reportCard: { padding: 22, gap: 15 },
   reportHeading: { flexDirection: "row", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  status: { ...typography.uiBaseSemiBold, color: colors.primary },
   options: { gap: 20, marginBottom: 8 },
   option: { minHeight: 82, padding: 18, borderWidth: 2, borderColor: "transparent", flexDirection: "row", gap: 15 },
   selected: { borderColor: colors.error, backgroundColor: colors.reportSanctionSelected },

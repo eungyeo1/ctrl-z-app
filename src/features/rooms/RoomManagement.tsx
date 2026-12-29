@@ -21,13 +21,24 @@ const sampleMembers: Member[] = [
   { id: "jihwan", name: "지환", progress: "진행 기록 없음 · 쉬는 중", activity: "쉬는 중 · 최근 활동 4일 전", color: colors.memoAvatarBlue },
 ];
 
-const sampleReports: RoomReport[] = [{
-  id: "sample-memo-report",
-  reason: "비방 · 혐오 표현",
-  excerpt: "이 정도도 이해 못 하면 책을 왜 읽어요?",
-  author: "지환",
-  time: "오늘 14:20",
-}];
+const sampleReports: RoomReport[] = [
+  {
+    id: "sample-memo-report",
+    reason: "비방 · 혐오 표현",
+    excerpt: "이 정도도 이해 못 하면 책을 왜 읽어요?",
+    author: "지환",
+    time: "오늘 14:20",
+    status: "PENDING",
+  },
+  {
+    id: "sample-escalated-report",
+    reason: "스포일러 미표기",
+    excerpt: "아직 읽지 않은 챕터의 결말이 공개된 메모예요.",
+    author: "은수",
+    time: "어제 16:10",
+    status: "ESCALATED",
+  },
+];
 
 const menu = [
   { title: "방 설정 수정", description: "이름 · 소개 · 정원 · 기간 · 규칙", icon: "edit" },
