@@ -45,6 +45,16 @@ const initialMemos: Memo[] = [
     related: [],
     locked: true,
   },
+  {
+    id: 3,
+    author: "나",
+    owned: true,
+    chapter: 1,
+    location: "1장 《구출대》",
+    quote: "그 새는 가장 아름다운 노래를 부른다오.",
+    body: "슬픔과 아름다움이 함께 담긴 문장이 기억에 남아요.",
+    related: [],
+  },
 ];
 
 const sortOptions = [
