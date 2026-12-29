@@ -51,6 +51,7 @@ export const colors = {
   error: palette.red, // ⚠️ 임시
   success: palette.green, // ⚠️ 임시
   successBackground: palette.greenSoft, // ⚠️ 임시
+  reportResultBackground: "#F5F2DB",
 } as const;
 
 export type ColorName = keyof typeof colors;

@@ -1,8 +1,8 @@
 // 알림센터 API (S-51)
 import { mockNotifications } from "@/mocks/data";
-import type { ApiResponse, AppNotification } from "@/types/models";
+import type { ApiResponse, AppNotification, MemoReportResult } from "@/types/models";
 
-import { mockResponse, ok } from "./client";
+import { fail, mockResponse, ok } from "./client";
 
 // S-51-3 생성 후 30일이 지난 알림은 정리 (실서버에서는 서버가 지움)
 const KEEP_DAYS = 30;
@@ -18,6 +18,18 @@ export function getNotifications(): Promise<ApiResponse<AppNotification[]>> {
 export function getUnreadCount(): Promise<ApiResponse<number>> {
   // TODO(API): request<number>("/notifications/unread-count")
   return mockResponse(ok(mockNotifications.filter((item) => isFresh(item) && !item.read).length));
+}
+
+export async function getMemoReportResult(notificationId?: string): Promise<ApiResponse<MemoReportResult>> {
+  const response = await getNotifications();
+  if (!response.success) {
+    return fail(response.error?.code ?? "NOTIFICATION_ERROR", response.error?.message ?? "알림을 불러오지 못했어요.");
+  }
+
+  const notification = response.data?.find(({ id, type }) => id === notificationId && type === "report");
+  return notification?.memoReportResult
+    ? ok(notification.memoReportResult)
+    : fail("REPORT_RESULT_NOT_FOUND", "신고 처리 결과를 찾을 수 없어요.");
 }
 
 export function markNotificationRead(id: string): Promise<ApiResponse<{ id: string }>> {

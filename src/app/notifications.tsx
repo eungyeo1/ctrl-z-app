@@ -31,9 +31,11 @@ export default function Notifications() {
   const hasUnread = items.some((item) => !item.read);
 
   const open = async (item: AppNotification) => {
-    if (!item.read) await markNotificationRead(item.id);
+    if (!item.read) {
+      await markNotificationRead(item.id);
+      void list.reload();
+    }
     if (item.link) router.push(item.link);
-    else list.reload();
   };
 
   const readAll = async () => {

@@ -147,6 +147,11 @@ export type NotificationType =
   | "bookRequest"
   | "waitlist";
 
+export type MemoReportResult = {
+  outcome: "completed" | "dismissed";
+  processedAt: string;
+};
+
 export interface AppNotification {
   id: string;
   type: NotificationType;
@@ -154,6 +159,7 @@ export interface AppNotification {
   body: string;
   createdAt: string; // ISO
   read: boolean;
+  memoReportResult?: MemoReportResult;
   // 누르면 이동할 화면 (S-51-2 딥링크)
   link?: Href;
 }

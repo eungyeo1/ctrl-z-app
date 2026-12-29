@@ -91,6 +91,7 @@ function RootNavigator() {
         <Stack.Screen name="archive/index" options={{ title: "" }} />
         <Stack.Screen name="archive/[roomId]" options={{ title: "" }} />
         <Stack.Screen name="notifications" options={{ title: "" }} />
+        <Stack.Screen name="notifications/report-result" options={{ title: "" }} />
       </Stack.Protected>
     </Stack>
   );
