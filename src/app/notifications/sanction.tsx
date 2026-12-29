@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { useApi } from "@/hooks/useApi";
 import { getSanctionNotice, submitSanctionAppeal } from "@/services/api/notifications";
 import { colors, radius, spacing, typography } from "@/theme";
-import type { SanctionNotice } from "@/types/models";
+import type { ReportReasonCode, SanctionNotice } from "@/types/models";
 import { clock, monthDay } from "@/utils/date";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -15,6 +15,13 @@ const actionLabels: Record<SanctionNotice["action"], string> = {
   warning: "경고",
   removed: "콘텐츠 삭제",
   expulsion: "강퇴",
+};
+
+const reasonLabels: Record<ReportReasonCode, string> = {
+  SPOILER: "스포일러 미표기",
+  ABUSE: "비방·혐오 표현",
+  SPAM: "스팸 또는 광고",
+  OTHER: "기타",
 };
 
 export default function SanctionScreen() {
@@ -34,7 +41,7 @@ export default function SanctionScreen() {
             <Icon name="warning-outline" color={colors.primary} size={26} />
             <View style={styles.noticeCopy}>
               <Text style={styles.noticeTitle}>{actionLabels[data.action]}</Text>
-              <Text style={styles.body}>{data.reason}</Text>
+              <Text style={styles.body}>신고 사유 · {reasonLabels[data.reason] ?? "사유 정보 없음"}</Text>
             </View>
           </Card>
           <View>

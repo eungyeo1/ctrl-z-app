@@ -153,10 +153,12 @@ export type MemoReportResult = {
   processedAt: string;
 };
 
+export type ReportReasonCode = "SPOILER" | "ABUSE" | "SPAM" | "OTHER";
+
 export type SanctionNotice = {
   reportId: string;
   action: "warning" | "removed" | "expulsion";
-  reason: string;
+  reason: ReportReasonCode;
   processedAt: string;
   roomName: string;
   rejoinRestricted?: boolean;

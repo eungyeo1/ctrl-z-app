@@ -453,7 +453,7 @@ export const mockNotifications: AppNotification[] = [
     sanctionNotice: {
       reportId: "mock-report-removal",
       action: "removed",
-      reason: "미열람 챕터의 내용을 스포일러 표시 없이 공개했어요.",
+      reason: "SPOILER",
       processedAt: hoursAgo(0),
       roomName: "눈물을 마시는 새 완독 챌린지",
     },
@@ -469,7 +469,7 @@ export const mockNotifications: AppNotification[] = [
     sanctionNotice: {
       reportId: "mock-report-warning",
       action: "warning",
-      reason: "다른 참여자를 비난하는 표현이 확인됐어요.",
+      reason: "ABUSE",
       processedAt: hoursAgo(21),
       roomName: "천천히 읽어요",
     },
@@ -485,7 +485,7 @@ export const mockNotifications: AppNotification[] = [
     sanctionNotice: {
       reportId: "mock-report-expulsion",
       action: "expulsion",
-      reason: "반복적인 비방으로 독서방 규칙을 위반했어요.",
+      reason: "ABUSE",
       processedAt: hoursAgo(48),
       roomName: "퇴근 후 30분 독서",
       rejoinRestricted: true,
