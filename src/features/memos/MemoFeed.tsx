@@ -1,12 +1,14 @@
-import { Dropdown, MemoCard, SpoilerMemoCard, type MemoCardContent } from "@/components/ui";
+import { Button, Dropdown, MemoCard, SpoilerMemoCard, type MemoCardContent } from "@/components/ui";
+import { createMemoApi, type MemoRequest, type ServerMemo } from "@/features/memos/memoApi";
 import { MemoComposer, type MemoDraft } from "@/features/memos/MemoComposer";
 import { MemoReport, type MemoReportDraft } from "@/features/memos/MemoReport";
 import { SummaryRetry, summaryCooldownMs, summaryRetryLimit } from "@/features/memos/SummaryRetry";
+import { useMemoPages } from "@/features/memos/useMemoPages";
 import { colors, typography } from "@/theme";
 import { Image } from "expo-image";
-import { useRef, useState, type ComponentRef } from "react";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
 import {
-  Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
+  ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -78,6 +80,36 @@ const sortOptions = [
   { label: "챕터순", value: "chapter" },
 ];
 
+const serverSortOptions = [
+  { label: "최신순", value: "latest" },
+  { label: "오래된순", value: "oldest" },
+];
+
+type MemoServer = { roomId: number; memberId: number; request: MemoRequest };
+
+function fromServerMemo(memo: ServerMemo & { blurred: boolean }, memberId: number): Memo {
+  const owned = memo.member_id === memberId;
+  return {
+    id: memo.memo_id,
+    owned,
+    author: owned ? "나" : "참여자",
+    chapter: memo.chapter,
+    location: memo.page == null ? `${memo.chapter}장` : `${memo.chapter}장 · ${memo.page}p`,
+    body: memo.content ?? "",
+    quote: memo.quote ?? undefined,
+    spoiler: memo.is_spoiler,
+    locked: memo.blurred,
+    related: [],
+  };
+}
+
+export function RoomMemoFeed(props: MemoServer) {
+  if (!Number.isSafeInteger(props.roomId) || props.roomId < 1 || !Number.isSafeInteger(props.memberId) || props.memberId < 1) {
+    return <Text style={styles.body}>로그인과 독서방 참여 정보를 확인해 주세요.</Text>;
+  }
+  return <MemoFeed key={`${props.roomId}:${props.memberId}`} server={props} />;
+}
+
 const reportMenuWidth = 76;
 const reportMenuHeight = 36;
 const reportMenuMargin = 12;
@@ -113,11 +145,11 @@ function MemoOptions({ author, onOpen, expanded }: {
   );
 }
 
-export function MemoFeed() {
+export function MemoFeed({ server }: { server?: MemoServer }) {
   const { bottom } = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const [memos, setMemos] = useState(initialMemos);
-  const [sort, setSort] = useState("popular");
+  const [sort, setSort] = useState(server ? "latest" : "popular");
   const [revealed, setRevealed] = useState<number[]>([]);
   const [detail, setDetail] = useState<Memo | null>(null);
   const [revealTarget, setRevealTarget] = useState<Memo | null>(null);
@@ -128,16 +160,44 @@ export function MemoFeed() {
   const [reportMenu, setReportMenu] = useState<{ target: string; right: number; bottom: number; ownedMemo?: Memo }>();
   const [reports, setReports] = useState<Record<string, MemoReportDraft>>({});
   const [summaryRetries, setSummaryRetries] = useState<Record<number, SummaryRetryState>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [feedNotice, setFeedNotice] = useState("");
+  const pendingAction = useRef(false);
+  const request = server?.request;
+  const roomId = server?.roomId;
+  const api = useMemo(() => request && roomId ? createMemoApi(request, roomId) : undefined, [request, roomId]);
+  const page = useMemoPages(api, sort === "oldest" ? "oldest" : "latest", server?.memberId);
   const detailRetry = detail ? summaryRetries[detail.id] : undefined;
   const feedScroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const sortedMemos = [...memos].sort((a, b) => {
+  const sortedMemos = server
+    ? page.memos.filter((memo) => !memo.is_hidden).map((memo) => fromServerMemo(memo, server.memberId))
+    : [...memos].sort((a, b) => {
     if (sort === "latest") return b.id - a.id;
     if (sort === "chapter") return a.chapter - b.chapter || a.id - b.id;
     return b.related.length - a.related.length || b.id - a.id;
   });
 
   function closeModal() {
+    if (pendingAction.current) return;
+    setActionError("");
     setRevealTarget(null);
+  }
+
+  async function submit(action: () => Promise<unknown>, onSuccess: () => void) {
+    if (pendingAction.current) return;
+    pendingAction.current = true;
+    setSubmitting(true);
+    setActionError("");
+    try {
+      await action();
+      onSuccess();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "요청을 처리하지 못했어요.");
+    } finally {
+      pendingAction.current = false;
+      setSubmitting(false);
+    }
   }
 
   function retrySummary(memoId: number) {
@@ -161,6 +221,15 @@ export function MemoFeed() {
   }
 
   function saveDraft(draft: MemoDraft) {
+    if (api) {
+      void submit(() => api.create(draft), () => {
+        setWriting(false);
+        setSort("latest");
+        page.reload();
+        feedScroll.current?.scrollTo({ y: 0, animated: false });
+      });
+      return;
+    }
     setMemos((current) => [
       { ...draft, id: Math.max(0, ...current.map((memo) => memo.id)) + 1, author: "나", owned: true, related: [] },
       ...current,
@@ -172,12 +241,37 @@ export function MemoFeed() {
 
   function saveReport(draft: MemoReportDraft) {
     if (reportTarget === undefined) return;
+    if (api) {
+      const memoId = Number(reportTarget.slice("memo:".length));
+      if (!reportTarget.startsWith("memo:") || !Number.isSafeInteger(memoId) || memoId < 1) return;
+      void submit(() => api.report(memoId, draft), () => {
+        setReports((current) => ({ ...current, [reportTarget]: draft }));
+        setReportTarget(undefined);
+      });
+      return;
+    }
     setReports((current) => ({ ...current, [reportTarget]: draft }));
     setReportTarget(undefined);
   }
 
   function saveEdit(draft: MemoDraft) {
     if (!editing?.owned) return;
+    if (api) {
+      const { id, body, spoiler } = editing;
+      const fields = {
+        content: draft.body !== body ? draft.body : undefined,
+        is_spoiler: draft.spoiler !== !!spoiler ? draft.spoiler : undefined,
+      };
+      if (fields.content === undefined && fields.is_spoiler === undefined) {
+        setEditing(undefined);
+        return;
+      }
+      void submit(() => api.update(id, fields), () => {
+        setEditing(undefined);
+        page.reload();
+      });
+      return;
+    }
     setMemos((current) => current.map((memo) =>
       memo.owned && memo.id === editing.id ? { ...memo, ...draft } : memo,
     ));
@@ -186,6 +280,14 @@ export function MemoFeed() {
 
   function deleteMemo() {
     if (!deleting?.owned) return;
+    if (api) {
+      const { id } = deleting;
+      void submit(() => api.remove(id), () => {
+        setDeleting(undefined);
+        page.reload();
+      });
+      return;
+    }
     setMemos((current) => current.filter((memo) => !memo.owned || memo.id !== deleting.id));
     setDeleting(undefined);
   }
@@ -193,7 +295,7 @@ export function MemoFeed() {
   function memoActions(target: string, author: string, memo?: Memo) {
     const ownedMemo = memo?.owned ? memo : undefined;
     if (!ownedMemo && reports[target]) {
-      return { notice: <Text accessibilityLiveRegion="polite" style={styles.location}>신고가 이 화면에 임시 저장됐어요.</Text> };
+      return { notice: <Text accessibilityLiveRegion="polite" style={styles.location}>{api ? "신고를 접수했어요." : "신고가 이 화면에 임시 저장됐어요."}</Text> };
     }
     return {
       headerAction: (
@@ -206,6 +308,33 @@ export function MemoFeed() {
     };
   }
 
+  function showReveal(memo: Memo) {
+    setFeedNotice("");
+    setActionError("");
+    if (!api) {
+      setRevealTarget(memo);
+      return;
+    }
+    if (pendingAction.current) return;
+    pendingAction.current = true;
+    void api.checkReveal(memo.id).then(
+      (blurred) => {
+        if (blurred) setRevealTarget(memo);
+        else setRevealed((ids) => [...ids, memo.id]);
+      },
+      (error: unknown) => setFeedNotice(error instanceof Error ? error.message : "열람 상태를 확인하지 못했어요."),
+    ).finally(() => { pendingAction.current = false; });
+  }
+
+  function confirmReveal(memo: Memo) {
+    function reveal() {
+      setRevealed((ids) => [...ids, memo.id]);
+      setRevealTarget(null);
+    }
+    if (api) void submit(() => api.reveal(memo.id), reveal);
+    else reveal();
+  }
+
   return (
     <View style={styles.feed}>
       <ScrollView
@@ -216,17 +345,23 @@ export function MemoFeed() {
         <View style={styles.heading}>
           <Text style={styles.title}>메모 피드</Text>
           <Dropdown
-            options={sortOptions}
+            options={server ? serverSortOptions : sortOptions}
             value={sort}
-            onValueChange={setSort}
+            onValueChange={(value) => {
+              if (value === sort) return;
+              setSort(value);
+              if (api) page.reload();
+            }}
             shadowPosition="none"
             style={styles.sort}
             containerStyle={styles.sortContainer}
           />
         </View>
+        {!!feedNotice && <Text accessibilityRole="alert" style={styles.body}>{feedNotice}</Text>}
+        {server && !api && <Text style={styles.body}>독서방 정보를 확인해 주세요.</Text>}
         {sortedMemos.map((memo) =>
           memo.locked && !revealed.includes(memo.id) ? (
-            <SpoilerMemoCard key={memo.id} chapter={memo.chapter} onReveal={() => setRevealTarget(memo)} />
+            <SpoilerMemoCard key={memo.id} chapter={memo.chapter} onReveal={() => showReveal(memo)} />
           ) : (
             <MemoCard
               key={memo.id}
@@ -247,6 +382,19 @@ export function MemoFeed() {
               )}
             />
           ),
+        )}
+        {api && page.loading && <ActivityIndicator accessibilityLabel="메모 불러오는 중" color={colors.primary} />}
+        {api && page.error && (
+          <View style={styles.deleteActions}>
+            <Text accessibilityRole="alert" style={styles.body}>{page.error}</Text>
+            <Button variant="secondary" onPress={page.cursor === undefined ? page.reload : page.loadMore}>다시 시도</Button>
+          </View>
+        )}
+        {api && !page.loading && !page.error && sortedMemos.length === 0 && (
+          <Text style={styles.location}>표시할 메모가 없어요.</Text>
+        )}
+        {api && !page.loading && !page.error && page.cursor !== undefined && (
+          <Button variant="secondary" onPress={page.loadMore}>메모 더 보기</Button>
         )}
       </ScrollView>
       {detail && (
@@ -298,21 +446,26 @@ export function MemoFeed() {
           })}
         </ScrollView>
       )}
-      {!detail && <Pressable
+      {!detail && (!server || api) && <Pressable
         accessibilityRole="button"
         accessibilityLabel="메모 작성"
-        onPress={() => setWriting(true)}
+        onPress={() => {
+          setActionError("");
+          setWriting(true);
+        }}
         style={[styles.add, { bottom: Math.max(12, 32 - bottom) }]}
       >
         <View style={styles.plusHorizontal} />
         <View style={styles.plusVertical} />
       </Pressable>}
-      {writing && <MemoComposer onClose={() => setWriting(false)} onSave={saveDraft} />}
+      {writing && <MemoComposer serverMode={!!api} saving={submitting} saveError={actionError} onClose={() => setWriting(false)} onSave={saveDraft} />}
       <Modal
         transparent
         statusBarTranslucent
         visible={!!(reportMenu || reportTarget || editing || deleting)}
         onRequestClose={() => {
+          if (pendingAction.current) return;
+          setActionError("");
           setReportMenu(undefined);
           setReportTarget(undefined);
           setEditing(undefined);
@@ -336,12 +489,14 @@ export function MemoFeed() {
               {reportMenu.ownedMemo ? (
                 <>
                   <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                    setActionError("");
                     setEditing(reportMenu.ownedMemo);
                     setReportMenu(undefined);
                   }}>
                     <Text style={styles.editMenuLabel}>수정하기</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" style={[styles.menuAction, styles.menuDivider]} onPress={() => {
+                    setActionError("");
                     setDeleting(reportMenu.ownedMemo);
                     setReportMenu(undefined);
                   }}>
@@ -350,6 +505,7 @@ export function MemoFeed() {
                 </>
               ) : (
                 <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                  setActionError("");
                   setReportTarget(reportMenu.target);
                   setReportMenu(undefined);
                 }}>
@@ -359,24 +515,27 @@ export function MemoFeed() {
             </View>
           </View>
         ) : editing ? (
-          <MemoComposer embedded initialDraft={editing} onClose={() => setEditing(undefined)} onSave={saveEdit} />
+          <MemoComposer embedded initialDraft={editing} serverMode={!!api} saving={submitting} saveError={actionError} onClose={() => setEditing(undefined)} onSave={saveEdit} />
         ) : deleting ? (
           <View style={styles.modalBackdrop}>
             <View style={styles.modal}>
               <Text style={styles.title}>메모를 삭제할까요?</Text>
               <Text style={styles.body}>삭제한 메모는 되돌릴 수 없어요.</Text>
+              {!!actionError && <Text accessibilityRole="alert" style={styles.body}>{actionError}</Text>}
               <View style={styles.deleteActions}>
-                <Pressable accessibilityRole="button" style={styles.modalButton} onPress={deleteMemo}>
+                <Pressable accessibilityRole="button" disabled={submitting} style={styles.modalButton} onPress={deleteMemo}>
                   <Text style={styles.reportMenuLabel}>삭제하기</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" style={styles.modalButton} onPress={() => setDeleting(undefined)}>
+                <Pressable accessibilityRole="button" disabled={submitting} style={styles.modalButton} onPress={() => setDeleting(undefined)}>
                   <Text style={styles.actionText}>취소</Text>
                 </Pressable>
               </View>
             </View>
           </View>
         ) : reportTarget !== undefined && (
-          <MemoReport onClose={() => setReportTarget(undefined)} onSubmit={saveReport} />
+          <MemoReport submitting={submitting} error={actionError} onClose={() => {
+            if (!pendingAction.current) setReportTarget(undefined);
+          }} onSubmit={saveReport} />
         )}
       </Modal>
       <Modal
@@ -391,12 +550,11 @@ export function MemoFeed() {
               <>
                 <Text style={styles.title}>스포일러 주의</Text>
                 <Text style={styles.body}>아직 읽지 않은 {revealTarget.chapter}장 내용을 볼까요?</Text>
+                {!!actionError && <Text accessibilityRole="alert" style={styles.body}>{actionError}</Text>}
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => {
-                    setRevealed((ids) => [...ids, revealTarget.id]);
-                    closeModal();
-                  }}
+                  disabled={submitting}
+                  onPress={() => confirmReveal(revealTarget)}
                   style={styles.modalButton}
                 >
                   <Text style={styles.actionText}>그래도 보기</Text>

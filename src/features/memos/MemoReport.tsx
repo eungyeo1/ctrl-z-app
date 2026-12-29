@@ -19,15 +19,17 @@ export type MemoReportDraft = {
   description: string;
 };
 
-export function MemoReport({ onClose, onSubmit }: {
+export function MemoReport({ onClose, onSubmit, submitting, error }: {
   onClose: () => void;
   onSubmit: (draft: MemoReportDraft) => void;
+  submitting?: boolean;
+  error?: string;
 }) {
   const [reason, setReason] = useState<MemoReportDraft["reason"]>();
   const [description, setDescription] = useState("");
 
   function submit() {
-    if (reason) onSubmit({ reason, description: description.trim() });
+    if (reason && !submitting) onSubmit({ reason, description: description.trim() });
   }
 
   return (
@@ -74,7 +76,8 @@ export function MemoReport({ onClose, onSubmit }: {
               />
             </ScrollView>
             <View style={styles.footer}>
-              <Button size="large" disabled={!reason} onPress={submit}>신고하기</Button>
+              {!!error && <Text accessibilityRole="alert" style={styles.hint}>{error}</Text>}
+              <Button size="large" loading={submitting} disabled={!reason} onPress={submit}>신고하기</Button>
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>

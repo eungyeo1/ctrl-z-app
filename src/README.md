@@ -26,3 +26,18 @@ src/
 - 색상, 간격, 글자 크기는 숫자나 hex 값을 직접 쓰지 말고 `@/theme` 토큰을 사용합니다.
 - 비어 있는 폴더의 `.gitkeep` 은 git에 폴더를 올리기 위한 빈 파일입니다. 그 폴더에 실제 파일이 생기면 지워도 됩니다.
 - 라이브러리는 `npm install` 대신 `npx expo install <패키지>` 로 설치합니다. (SDK 버전에 맞는 버전으로 설치됨)
+
+## 독서방 메모 피드 API 연결
+
+FE2의 독서방 메모 탭에서 FE1의 인증된 `request`와 서버 식별자를 전달합니다.
+
+```tsx
+import { RoomMemoFeed } from "@/features/memos/MemoFeed";
+import { request } from "@/services/api/client";
+
+<RoomMemoFeed roomId={bookroomId} memberId={memberId} request={request} />
+```
+
+`roomId`는 서버의 독서방 ID, `memberId`는 로그인 응답의 회원 ID입니다. 공통 요청 함수가 Bearer 토큰과 토큰 갱신을 담당합니다. 메모 피드는 API 요청 경로에 `/api`를 붙이지 않으므로 공통 클라이언트의 기본 주소에서 처리합니다.
+
+서버 모드에서는 메모 목록과 페이지 이동, 작성·수정·삭제, 스포일러 열람 및 메모 신고를 실제 API로 처리합니다. 기존 예시 경로의 `MemoFeed`는 화면 미리보기용 샘플을 표시합니다.
