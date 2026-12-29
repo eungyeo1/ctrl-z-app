@@ -287,7 +287,7 @@ export function MemoFeed() {
                   }}>
                     <Text style={styles.editMenuLabel}>수정하기</Text>
                   </Pressable>
-                  <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                  <Pressable accessibilityRole="button" style={[styles.menuAction, styles.menuDivider]} onPress={() => {
                     setDeleting(reportMenu.ownedMemo);
                     setReportMenu(undefined);
                   }}>
@@ -311,12 +311,14 @@ export function MemoFeed() {
             <View style={styles.modal}>
               <Text style={styles.title}>메모를 삭제할까요?</Text>
               <Text style={styles.body}>삭제한 메모는 되돌릴 수 없어요.</Text>
-              <Pressable accessibilityRole="button" style={styles.modalButton} onPress={deleteMemo}>
-                <Text style={styles.reportMenuLabel}>삭제하기</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" style={styles.modalButton} onPress={() => setDeleting(undefined)}>
-                <Text style={styles.actionText}>취소</Text>
-              </Pressable>
+              <View style={styles.deleteActions}>
+                <Pressable accessibilityRole="button" style={styles.modalButton} onPress={deleteMemo}>
+                  <Text style={styles.reportMenuLabel}>삭제하기</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" style={styles.modalButton} onPress={() => setDeleting(undefined)}>
+                  <Text style={styles.actionText}>취소</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
         ) : reportTarget !== undefined && (
@@ -381,6 +383,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: colors.border,
   },
   menuAction: { minHeight: reportMenuHeight, alignItems: "center", justifyContent: "center" },
+  menuDivider: { borderTopWidth: 1, borderTopColor: colors.border },
   editMenuLabel: { ...typography.uiSmallSemiBold, color: colors.textPrimary },
   reportMenuLabel: { ...typography.uiSmallSemiBold, color: colors.error },
   avatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.memoAvatarBlue },
@@ -405,6 +408,7 @@ const styles = StyleSheet.create({
   plusVertical: { width: 2, height: 23, borderRadius: 1, backgroundColor: colors.surface },
   modalBackdrop: { flex: 1, justifyContent: "center", padding: 24, backgroundColor: "rgba(26,26,26,0.4)" },
   modal: { gap: 12, padding: 22, borderRadius: 24, backgroundColor: colors.background },
+  deleteActions: { marginTop: 8, gap: 6 },
   modalButton: { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: colors.textBackground },
   hidden: { display: "none" },
   clusterScroll: { gap: 20 },
