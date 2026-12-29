@@ -39,7 +39,9 @@ export function SummaryRetry({ attempts, retryAt, onRetry }: {
           <Text style={styles.meta}>{seconds}초 후 다시 시도할 수 있어요.</Text>
         </>
       )}
-      <Button variant="secondary" size="small" disabled={seconds > 0} onPress={onRetry}>다시 시도</Button>
+      <Button size="small" disabled={seconds > 0} textStyle={seconds === 0 ? styles.buttonText : undefined} onPress={onRetry}>
+        다시 시도
+      </Button>
     </View>
   );
 }
@@ -48,4 +50,5 @@ const styles = StyleSheet.create({
   content: { gap: 8 },
   title: { ...typography.uiBaseSemiBold, color: colors.textPrimary },
   meta: { ...typography.uiSmallRegular, color: colors.textSecondary },
+  buttonText: { color: colors.surface },
 });
