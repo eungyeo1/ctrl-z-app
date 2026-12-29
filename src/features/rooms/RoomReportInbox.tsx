@@ -2,7 +2,7 @@ import { Button, Card } from "@/components/ui";
 import { colors, typography } from "@/theme";
 import { useState } from "react";
 import {
-  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Modal, Pressable, ScrollView, StyleSheet, Text, View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
@@ -15,14 +15,13 @@ export type RoomReport = {
 };
 
 const sanctions = [
-  { id: "hide-and-warn", title: "콘텐츠 숨김·경고", description: "해당 메모를 숨기고 작성자에게 1회 경고" },
-  { id: "restrict", title: "독서방 이용 제한", description: "7일간 작성 제한 (열람은 가능)" },
-  { id: "kick-request", title: "강퇴 요청", description: "방에서 내보내고 재참여 제한" },
+  { id: "WARN", title: "경고", description: "메모 작성자에게 경고를 보냅니다." },
+  { id: "DELETE", title: "콘텐츠 삭제", description: "신고된 메모를 삭제합니다." },
+  { id: "KICK", title: "강퇴", description: "작성자를 독서방에서 내보내고 재참여를 제한합니다." },
 ] as const;
 
-export type ReportResolution =
-  | { kind: "dismissed" }
-  | { kind: "sanction"; sanction: (typeof sanctions)[number]["id"]; memo: string };
+type SanctionAction = (typeof sanctions)[number]["id"];
+export type ReportResolution = { action_type: "REJECT" | SanctionAction };
 
 type Props = {
   reports: RoomReport[];
@@ -32,17 +31,16 @@ type Props = {
 
 export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
   const [selected, setSelected] = useState<RoomReport>();
-  const [sanction, setSanction] = useState<(typeof sanctions)[number]["id"]>(sanctions[0].id);
-  const [memo, setMemo] = useState("");
+  const [sanction, setSanction] = useState<SanctionAction>(sanctions[0].id);
   const [feedback, setFeedback] = useState("");
 
   function resolve(report: RoomReport, resolution: ReportResolution) {
     onResolve(report.id, resolution);
     setSelected(undefined);
     setFeedback(
-      resolution.kind === "dismissed"
-        ? "문제없음으로 처리했어요."
-        : `${sanctions.find(({ id }) => id === resolution.sanction)?.title} 조치를 기록했어요.`,
+      resolution.action_type === "REJECT"
+        ? "신고를 반려했어요."
+        : `${sanctions.find(({ id }) => id === resolution.action_type)?.title} 조치를 기록했어요.`,
     );
   }
 
@@ -55,7 +53,7 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
     <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={goBack}>
       <SafeAreaProvider style={styles.screen}>
         <SafeAreaView style={styles.safeArea}>
-          <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <View style={styles.screen}>
             <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={goBack} style={styles.back}>
               <View style={styles.chevron} />
             </Pressable>
@@ -86,16 +84,6 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
                       );
                     })}
                   </View>
-                  <Text style={styles.label}>처리메모 <Text style={styles.meta}>(선택)</Text></Text>
-                  <TextInput
-                    accessibilityLabel="처리메모 (선택)"
-                    multiline
-                    value={memo}
-                    onChangeText={setMemo}
-                    placeholder="검토 및 조치 내용을 적어주세요"
-                    placeholderTextColor={colors.textSecondary}
-                    style={[styles.surface, styles.input]}
-                  />
                 </>
               ) : (
                 <>
@@ -112,10 +100,9 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
                       <View style={styles.actions}>
                         <Button size="small" variant="secondary" onPress={() => {
                           setSanction(sanctions[0].id);
-                          setMemo("");
                           setSelected(report);
                         }}>제재하기</Button>
-                        <Button size="small" variant="tertiary" onPress={() => resolve(report, { kind: "dismissed" })}>문제없음</Button>
+                        <Button size="small" variant="tertiary" onPress={() => resolve(report, { action_type: "REJECT" })}>반려</Button>
                       </View>
                     </Card>
                   ))}
@@ -124,12 +111,12 @@ export function RoomReportInbox({ reports, onClose, onResolve }: Props) {
             </ScrollView>
             {selected && (
               <View style={styles.footer}>
-                <Button size="large" onPress={() => resolve(selected, { kind: "sanction", sanction, memo: memo.trim() })}>
+                <Button size="large" onPress={() => resolve(selected, { action_type: sanction })}>
                   제재 적용하기
                 </Button>
               </View>
             )}
-          </KeyboardAvoidingView>
+          </View>
         </SafeAreaView>
       </SafeAreaProvider>
     </Modal>
@@ -160,6 +147,5 @@ const styles = StyleSheet.create({
   selectedRadio: { borderColor: colors.error },
   dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.error },
   optionCopy: { flex: 1, gap: 5 },
-  input: { ...typography.uiBaseRegular, minHeight: 104, padding: 22, color: colors.textPrimary, textAlignVertical: "top" },
   footer: { paddingHorizontal: 30, paddingTop: 8, paddingBottom: 14 },
 });
