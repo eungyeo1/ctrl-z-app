@@ -57,3 +57,21 @@ SOLUX 26-2 Ctrl+Z 팀의 앱 프로젝트입니다. (Expo + React Native + TypeS
 ```
 
 기존 방장 화면의 메뉴를 사용하는 경우 신고함이 열릴 때 `<ServerRoomReportInbox roomId={bookroomId} request={request} onClose={closeInbox} />`를 렌더링해도 됩니다. `reportServer`를 생략한 기존 미리보기 경로에서는 목업을 표시합니다.
+
+## 방장 멤버 관리 연동 (S-38)
+
+독서방의 정보 탭에서 방장 메뉴와 멤버 관리 화면을 렌더링할 때 현재 방 ID와 로그인 회원 ID, 공통 인증 API의 `request`를 전달해 주세요.
+
+```tsx
+<RoomManagement
+  roomTitle={roomTitle}
+  page={managementPage}
+  onPageChange={setManagementPage}
+  memberServer={{ roomId: bookroomId, memberId: currentMemberId, request }}
+  onOpenTransfer={openTransfer}
+/>
+```
+
+`memberServer`를 전달하면 같은 방 ID와 인증 요청으로 신고함(S-45)도 연결됩니다. 기존 방장 메뉴를 사용하는 경우 ‘멤버 관리’를 선택했을 때 `page="members"`로 멤버 화면을 렌더링해 주세요. 방장 위임 화면을 연결할 때만 `onOpenTransfer`에 기존 진입 함수를 넘기면 됩니다.
+
+참여자 응답의 `data.members[].member_id`를 강퇴 요청에 사용합니다. 로그인한 방장 본인은 전체 참여자 수에 포함될 수 있지만 강퇴할 수 있는 목록에서는 제외됩니다. 강퇴 성공 후 서버 목록을 다시 조회합니다.
