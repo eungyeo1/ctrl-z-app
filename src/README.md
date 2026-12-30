@@ -29,6 +29,22 @@ src/
 - 비어 있는 폴더의 `.gitkeep` 은 git에 폴더를 올리기 위한 빈 파일입니다. 그 폴더에 실제 파일이 생기면 지워도 됩니다.
 - 라이브러리는 `npm install` 대신 `npx expo install <패키지>` 로 설치합니다. (SDK 버전에 맞는 버전으로 설치됨)
 
+## 신고 결과와 제재 알림 연결 (S-46·S-47)
+
+알림 목록 API를 연결한 브랜치에서 `REPORT_RESULT`와 `REPORT_SANCTION`의 이동 경로에 아래 함수를 사용합니다.
+
+```ts
+import { reportNoticeHref } from "@/services/api/reportNotices";
+
+const link = reportNoticeHref(notification.type, notification.deeplink);
+```
+
+`/reports/15` 같은 서버 딥링크를 상세 화면의 `reportId` 파라미터로 변환합니다. 강퇴 알림의 `deeplink=null`이면 이동 경로가 생성되지 않아 알림 목록에 문구만 표시됩니다.
+
+두 상세 화면은 공통 인증 클라이언트로 `GET /reports/{reportId}`를 조회합니다. 제재 안내에서는 로그인한 회원이 해당 신고의 피신고자이고 조치가 경고 또는 콘텐츠 삭제일 때 이의제기를 제출할 수 있습니다. 로그인 사용자 모델의 `user.id`에는 서버의 `member_id`를 사용합니다.
+
+기존 목업 알림은 `notificationId`로 열 수 있습니다.
+
 ## 목업 데이터 → 실제 API 전환
 
 - 화면은 `@/services/api/*` 함수만 부릅니다. 지금은 이 함수들이 `@/mocks/data.ts` 를 서버 응답 형식(`{ success, data, error }`)으로 돌려줍니다.
