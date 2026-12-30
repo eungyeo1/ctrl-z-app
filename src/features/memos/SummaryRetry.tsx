@@ -10,9 +10,11 @@ function remainingSeconds(retryAt?: number) {
   return retryAt ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : 0;
 }
 
-export function SummaryRetry({ attempts, retryAt, onRetry }: {
+export function SummaryRetry({ attempts, retryAt, message, loading, onRetry }: {
   attempts: number;
   retryAt?: number;
+  message?: string;
+  loading?: boolean;
   onRetry: () => void;
 }) {
   const [seconds, setSeconds] = useState(() => remainingSeconds(retryAt));
@@ -31,15 +33,17 @@ export function SummaryRetry({ attempts, retryAt, onRetry }: {
 
   return (
     <View style={styles.content}>
-      <Text style={styles.title}>의견 요약을 불러오지 못했어요.</Text>
-      <Text style={styles.meta}>재시도 {retryAt && !seconds ? 0 : attempts} / {summaryRetryLimit}</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.title}>{message ?? "의견 요약을 불러오지 못했어요."}</Text>
+      <Text style={styles.meta}>
+        {retryAt && !seconds ? "다시 시도할 수 있어요." : `재시도 ${attempts} / ${summaryRetryLimit}`}
+      </Text>
       {seconds > 0 && (
         <>
           <Text accessibilityLiveRegion="polite" style={styles.meta}>재시도 한도에 도달했어요.</Text>
           <Text style={styles.meta}>{seconds}초 후 다시 시도할 수 있어요.</Text>
         </>
       )}
-      <Button size="small" disabled={seconds > 0} textStyle={seconds === 0 ? styles.buttonText : undefined} onPress={onRetry}>
+      <Button size="small" loading={loading} disabled={seconds > 0} textStyle={seconds === 0 ? styles.buttonText : undefined} onPress={onRetry}>
         다시 시도
       </Button>
     </View>

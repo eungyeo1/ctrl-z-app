@@ -1,11 +1,13 @@
 import { Button, Dropdown, MemoCard, SpoilerMemoCard, type MemoCardContent } from "@/components/ui";
 import { createMemoApi, type MemoRequest, type ServerMemo } from "@/features/memos/memoApi";
 import { MemoComposer, type MemoDraft } from "@/features/memos/MemoComposer";
+import {
+  MemoSummaryCard, MemoSummaryText, ServerMemoCluster, type ClusterRetryState,
+} from "@/features/memos/MemoCluster";
 import { MemoReport, type MemoReportDraft } from "@/features/memos/MemoReport";
 import { SummaryRetry, summaryCooldownMs, summaryRetryLimit } from "@/features/memos/SummaryRetry";
 import { useMemoPages } from "@/features/memos/useMemoPages";
 import { colors, typography } from "@/theme";
-import { Image } from "expo-image";
 import { useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions,
@@ -22,6 +24,7 @@ type Memo = MemoCardContent & {
   attachmentUri?: string;
   summary?: string;
   summaryRetryPreview?: boolean;
+  clusterId?: number;
 };
 
 const initialMemos: Memo[] = [
@@ -99,6 +102,8 @@ function fromServerMemo(memo: ServerMemo & { blurred: boolean }, memberId: numbe
     quote: memo.quote ?? undefined,
     spoiler: memo.is_spoiler,
     locked: memo.blurred,
+    clusterId: memo.cluster_id != null && Number.isSafeInteger(memo.cluster_id) && memo.cluster_id > 0
+      ? memo.cluster_id : undefined,
     related: [],
   };
 }
@@ -160,6 +165,7 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
   const [reportMenu, setReportMenu] = useState<{ target: string; right: number; bottom: number; ownedMemo?: Memo }>();
   const [reports, setReports] = useState<Record<string, MemoReportDraft>>({});
   const [summaryRetries, setSummaryRetries] = useState<Record<number, SummaryRetryState>>({});
+  const [clusterRetries, setClusterRetries] = useState<Record<number, ClusterRetryState>>({});
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState("");
   const [feedNotice, setFeedNotice] = useState("");
@@ -169,6 +175,7 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
   const api = useMemo(() => request && roomId ? createMemoApi(request, roomId) : undefined, [request, roomId]);
   const page = useMemoPages(api, sort === "oldest" ? "oldest" : "latest", server?.memberId);
   const detailRetry = detail ? summaryRetries[detail.id] : undefined;
+  const activeClusterId = detail?.clusterId;
   const feedScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const sortedMemos = server
     ? page.memos.filter((memo) => !memo.is_hidden).map((memo) => fromServerMemo(memo, server.memberId))
@@ -268,6 +275,7 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
       }
       void submit(() => api.update(id, fields), () => {
         setEditing(undefined);
+        setDetail(null);
         page.reload();
       });
       return;
@@ -284,6 +292,7 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
       const { id } = deleting;
       void submit(() => api.remove(id), () => {
         setDeleting(undefined);
+        setDetail(null);
         page.reload();
       });
       return;
@@ -368,15 +377,20 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
               memo={memo}
               avatarColor={memo.id === 1 ? colors.memoAvatarBlue : colors.memoAvatarSand}
               spoiler={memo.spoiler}
-              stacked={memo.related.length > 0}
+              stacked={memo.clusterId !== undefined || memo.related.length > 0}
               {...memoActions(`memo:${memo.id}`, memo.author, memo)}
-              footer={memo.related.length > 0 && (
-                  <Pressable accessibilityRole="button" style={styles.related} onPress={() => setDetail(memo)}>
+              footer={(memo.clusterId !== undefined || memo.related.length > 0) && (
+                  <Pressable accessibilityRole="button" style={styles.related} onPress={() => {
+                    setFeedNotice("");
+                    setDetail(memo);
+                  }}>
                     <View style={styles.relatedAvatars}>
                       <View style={[styles.avatar, styles.roseAvatar]} />
                       <View style={[styles.avatar, styles.sandAvatar, styles.overlap]} />
                     </View>
-                    <Text style={styles.relatedText}>같은 장면에 대한 생각 {memo.related.length}개</Text>
+                    <Text style={styles.relatedText}>
+                      같은 장면에 대한 생각{memo.related.length > 0 ? ` ${memo.related.length}개` : ""}
+                    </Text>
                     <View style={styles.chevron} />
                   </Pressable>
               )}
@@ -401,49 +415,69 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
         <ScrollView contentContainerStyle={[styles.scroll, styles.clusterScroll]}>
           <View style={styles.heading}>
             <Text style={styles.title}>메모 피드</Text>
-            <Pressable accessibilityRole="button" onPress={() => setDetail(null)} style={styles.backToFeed}>
+            <Pressable accessibilityRole="button" onPress={() => {
+              setFeedNotice("");
+              setDetail(null);
+            }} style={styles.backToFeed}>
               <Text style={styles.actionText}>목록으로</Text>
             </Pressable>
           </View>
-          <Text style={styles.location}>{detail.location} 근처 · 생각 {detail.related.length}개</Text>
-          {detail.summary && (
-            <View style={[styles.card, styles.summaryCard]}>
-              <View style={styles.summaryHeading}>
-                <Image
-                  accessible={false}
-                  source={require("@/assets/images/memo-summary-north-star.png")}
-                  contentFit="contain"
-                  style={styles.summaryIcon}
-                />
-                <Text style={styles.summaryTitle}>AI 의견 요약</Text>
-              </View>
-              {detail.summaryRetryPreview && !detailRetry?.recovered ? (
-                <SummaryRetry
-                  key={detailRetry?.retryAt ?? detail.id}
-                  attempts={detailRetry?.attempts ?? 0}
-                  retryAt={detailRetry?.retryAt}
-                  onRetry={() => retrySummary(detail.id)}
-                />
-              ) : (
-                <>
-                  <Text style={styles.summaryBody}>{detail.summary}</Text>
-                  <Text style={styles.location}>{detail.related.length}개의 메모 기반</Text>
-                </>
+          {!!feedNotice && <Text accessibilityRole="alert" style={styles.body}>{feedNotice}</Text>}
+          {api && server && activeClusterId !== undefined ? (
+            <ServerMemoCluster
+              key={activeClusterId}
+              api={api}
+              clusterId={activeClusterId}
+              memberId={server.memberId}
+              location={detail.location}
+              revealed={revealed}
+              retryState={clusterRetries[activeClusterId]}
+              onRetryState={(state) => setClusterRetries((current) => ({ ...current, [activeClusterId]: state }))}
+              renderMemo={(row, index) => {
+                const memo = fromServerMemo(row, server.memberId);
+                if (memo.locked && !revealed.includes(memo.id)) {
+                  return <SpoilerMemoCard key={memo.id} chapter={memo.chapter} onReveal={() => showReveal(memo)} />;
+                }
+                return (
+                  <MemoCard
+                    key={memo.id}
+                    memo={memo}
+                    spoiler={memo.spoiler}
+                    avatarColor={index === 0 ? colors.memoAvatarRose : colors.memoAvatarSand}
+                    {...memoActions(`memo:${memo.id}`, memo.author, memo)}
+                  />
+                );
+              }}
+            />
+          ) : (
+            <>
+              <Text style={styles.location}>{detail.location} 근처 · 생각 {detail.related.length}개</Text>
+              {detail.summary && (
+                <MemoSummaryCard>
+                  {detail.summaryRetryPreview && !detailRetry?.recovered ? (
+                    <SummaryRetry
+                      key={detailRetry?.retryAt ?? detail.id}
+                      attempts={detailRetry?.attempts ?? 0}
+                      retryAt={detailRetry?.retryAt}
+                      onRetry={() => retrySummary(detail.id)}
+                    />
+                  ) : <MemoSummaryText text={detail.summary} count={detail.related.length} />}
+                </MemoSummaryCard>
               )}
-            </View>
+              <Text style={styles.location}>모아진 생각 {detail.related.length}개</Text>
+              {detail.related.map((memo, index) => {
+                const target = `cluster:${detail.id}:${index}`;
+                return (
+                  <MemoCard
+                    key={target}
+                    memo={memo}
+                    avatarColor={index === 0 ? colors.memoAvatarRose : colors.memoAvatarSand}
+                    {...memoActions(target, memo.author)}
+                  />
+                );
+              })}
+            </>
           )}
-          <Text style={styles.location}>모아진 생각 {detail.related.length}개</Text>
-          {detail.related.map((memo, index) => {
-            const target = `cluster:${detail.id}:${index}`;
-            return (
-              <MemoCard
-                key={target}
-                memo={memo}
-                avatarColor={index === 0 ? colors.memoAvatarRose : colors.memoAvatarSand}
-                {...memoActions(target, memo.author)}
-              />
-            );
-          })}
         </ScrollView>
       )}
       {!detail && (!server || api) && <Pressable
@@ -591,11 +625,6 @@ const styles = StyleSheet.create({
   title: { ...typography.baseBold, color: colors.textPrimary },
   sortContainer: { width: 92 },
   sort: { minHeight: 32, paddingHorizontal: 12, backgroundColor: colors.disabled },
-  card: {
-    borderRadius: 29, padding: 25, gap: 18, backgroundColor: colors.memoPaper,
-    elevation: 4, shadowColor: colors.shadow, shadowOpacity: 0.26,
-    shadowRadius: 3, shadowOffset: { width: 0, height: 4 },
-  },
   reportButton: { width: 44, minHeight: 44, marginRight: -10, alignItems: "center", justifyContent: "center", gap: 3 },
   menuDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textPrimary },
   reportMenu: {
@@ -634,9 +663,4 @@ const styles = StyleSheet.create({
   hidden: { display: "none" },
   clusterScroll: { gap: 20 },
   backToFeed: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
-  summaryCard: { backgroundColor: colors.memoSummary },
-  summaryHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
-  summaryIcon: { width: 16, height: 16 },
-  summaryTitle: { ...typography.uiBaseSemiBold, color: colors.primary },
-  summaryBody: { ...typography.uiBaseRegular, lineHeight: 23, color: colors.textPrimary },
 });
