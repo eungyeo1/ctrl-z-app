@@ -173,6 +173,8 @@ export default function RoomDetail() {
               {index + 1}. {rule}
             </Text>
           ))
+        ) : room.rulesHidden ? (
+          <Text style={styles.body}>비공개 독서방이라 참여하면 규칙을 볼 수 있어요.</Text>
         ) : (
           <Text style={styles.body}>정해진 규칙이 없어요.</Text>
         )}

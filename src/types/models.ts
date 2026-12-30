@@ -74,6 +74,7 @@ export interface Room {
   name: string;
   intro: string;
   rules: string[]; // 서버 rule(문자열)을 줄 단위로 나눔
+  rulesHidden?: boolean; // 비공개방은 참여(또는 대기) 전엔 서버가 규칙을 주지 않음
   visibility: RoomVisibility;
   capacity: number;
   memberCount: number;

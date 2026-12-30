@@ -114,7 +114,12 @@ export const toRoom = (room: ServerRoomItem, bookId?: string): Room => ({
 });
 
 export const toRoomFromPreview = (preview: ServerRoomPreview): { room: Room; book: Book } => ({
-  room: { ...toRoom(preview, String(preview.book_id)), rules: splitRules(preview.rule) },
+  room: {
+    ...toRoom(preview, String(preview.book_id)),
+    rules: splitRules(preview.rule),
+    // 서버는 비공개방을 참여·대기 전이면 rule 을 null 로 줌 (규칙이 없는 방은 "")
+    rulesHidden: !preview.is_public && preview.rule === null,
+  },
   book: {
     id: String(preview.book_id),
     title: preview.book_title,
