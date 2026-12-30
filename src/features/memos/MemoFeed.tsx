@@ -1,11 +1,13 @@
 import { Button, Dropdown, MemoCard, SpoilerMemoCard, type MemoCardContent } from "@/components/ui";
 import { createMemoApi, type MemoRequest, type ServerMemo } from "@/features/memos/memoApi";
+import { MemoAttachments } from "@/features/memos/MemoAttachments";
 import { MemoComposer, type MemoDraft } from "@/features/memos/MemoComposer";
 import {
   MemoSummaryCard, MemoSummaryText, ServerMemoCluster, type ClusterRetryState,
 } from "@/features/memos/MemoCluster";
 import { MemoReport, type MemoReportDraft } from "@/features/memos/MemoReport";
 import { SummaryRetry, summaryCooldownMs, summaryRetryLimit } from "@/features/memos/SummaryRetry";
+import type { PendingMemoPhoto } from "@/features/memos/memoPhotoUpload";
 import { useMemoPages } from "@/features/memos/useMemoPages";
 import { colors, typography } from "@/theme";
 import { useMemo, useRef, useState, type ComponentRef } from "react";
@@ -162,7 +164,14 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
   const [editing, setEditing] = useState<Memo>();
   const [deleting, setDeleting] = useState<Memo>();
   const [reportTarget, setReportTarget] = useState<string>();
-  const [reportMenu, setReportMenu] = useState<{ target: string; right: number; bottom: number; ownedMemo?: Memo }>();
+  const [reportMenu, setReportMenu] = useState<{
+    target: string; right: number; bottom: number; ownedMemo?: Memo; attachmentMemoId?: number;
+  }>();
+  const [attachmentTarget, setAttachmentTarget] = useState<number>();
+  const [savedAttachments, setSavedAttachments] = useState<{
+    memoId: number; pending: PendingMemoPhoto[]; error: string;
+  }>();
+  const [attachmentsBusy, setAttachmentsBusy] = useState(false);
   const [reports, setReports] = useState<Record<string, MemoReportDraft>>({});
   const [summaryRetries, setSummaryRetries] = useState<Record<number, SummaryRetryState>>({});
   const [clusterRetries, setClusterRetries] = useState<Record<number, ClusterRetryState>>({});
@@ -170,12 +179,17 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
   const [actionError, setActionError] = useState("");
   const [feedNotice, setFeedNotice] = useState("");
   const pendingAction = useRef(false);
+  const pendingAttachment = useRef(false);
   const request = server?.request;
   const roomId = server?.roomId;
   const api = useMemo(() => request && roomId ? createMemoApi(request, roomId) : undefined, [request, roomId]);
   const page = useMemoPages(api, sort === "oldest" ? "oldest" : "latest", server?.memberId);
   const detailRetry = detail ? summaryRetries[detail.id] : undefined;
   const activeClusterId = detail?.clusterId;
+  const menuCanReport = !!reportMenu && !reportMenu.ownedMemo && !reports[reportMenu.target];
+  const menuCanViewAttachments = reportMenu?.attachmentMemoId !== undefined;
+  const menuRows = reportMenu?.ownedMemo ? 2 : Number(menuCanReport) + Number(menuCanViewAttachments);
+  const menuWidth = menuCanViewAttachments ? 118 : reportMenuWidth;
   const feedScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const sortedMemos = server
     ? page.memos.filter((memo) => !memo.is_hidden).map((memo) => fromServerMemo(memo, server.memberId))
@@ -191,20 +205,25 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
     setRevealTarget(null);
   }
 
-  async function submit(action: () => Promise<unknown>, onSuccess: () => void) {
-    if (pendingAction.current) return;
+  async function submit<T>(action: () => Promise<T>, onSuccess: (result: T) => void) {
+    if (pendingAction.current || pendingAttachment.current) return;
     pendingAction.current = true;
     setSubmitting(true);
     setActionError("");
     try {
-      await action();
-      onSuccess();
+      const result = await action();
+      onSuccess(result);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "요청을 처리하지 못했어요.");
     } finally {
       pendingAction.current = false;
       setSubmitting(false);
     }
+  }
+
+  function trackAttachmentBusy(value: boolean) {
+    pendingAttachment.current = value;
+    setAttachmentsBusy(value);
   }
 
   function retrySummary(memoId: number) {
@@ -229,8 +248,20 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
 
   function saveDraft(draft: MemoDraft) {
     if (api) {
-      void submit(() => api.create(draft), () => {
-        setWriting(false);
+      void submit(async () => {
+        const { memo_id } = await api.create(draft);
+        if (!draft.attachmentPhotos?.length) return;
+        const result = await api.uploadAttachments(memo_id, draft.attachmentPhotos);
+        if (result.error) {
+          return {
+            memoId: memo_id,
+            pending: result.pending,
+            error: `남은 사진을 다시 첨부해 주세요. ${result.error}`,
+          };
+        }
+      }, (recovery) => {
+        if (recovery) setSavedAttachments(recovery);
+        else setWriting(false);
         setSort("latest");
         page.reload();
         feedScroll.current?.scrollTo({ y: 0, animated: false });
@@ -303,15 +334,17 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
 
   function memoActions(target: string, author: string, memo?: Memo) {
     const ownedMemo = memo?.owned ? memo : undefined;
-    if (!ownedMemo && reports[target]) {
-      return { notice: <Text accessibilityLiveRegion="polite" style={styles.location}>{api ? "신고를 접수했어요." : "신고가 이 화면에 임시 저장됐어요."}</Text> };
-    }
+    const reported = !ownedMemo && !!reports[target];
+    const attachmentMemoId = api && !ownedMemo ? memo?.id : undefined;
     return {
-      headerAction: (
+      notice: reported ? (
+        <Text accessibilityLiveRegion="polite" style={styles.location}>{api ? "신고를 접수했어요." : "신고가 이 화면에 임시 저장됐어요."}</Text>
+      ) : undefined,
+      headerAction: (!reported || attachmentMemoId !== undefined) && (
         <MemoOptions
           author={author}
           expanded={reportMenu?.target === target}
-          onOpen={(right, bottom) => setReportMenu({ target, right, bottom, ownedMemo })}
+          onOpen={(right, bottom) => setReportMenu({ target, right, bottom, ownedMemo, attachmentMemoId })}
         />
       ),
     };
@@ -498,21 +531,37 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
           recognizeQuote={api?.recognizeQuote}
           saving={submitting}
           saveError={actionError}
-          onClose={() => setWriting(false)}
+          attachmentsBusy={attachmentsBusy}
+          savedAttachmentEditor={api && savedAttachments && (
+            <MemoAttachments
+              key={savedAttachments.memoId}
+              api={api}
+              memoId={savedAttachments.memoId}
+              editable
+              initialPhotos={savedAttachments.pending}
+              initialError={savedAttachments.error}
+              onBusyChange={trackAttachmentBusy}
+            />
+          )}
+          onClose={() => {
+            setSavedAttachments(undefined);
+            setWriting(false);
+          }}
           onSave={saveDraft}
         />
       )}
       <Modal
         transparent
         statusBarTranslucent
-        visible={!!(reportMenu || reportTarget || editing || deleting)}
+        visible={!!(reportMenu || reportTarget || editing || deleting || attachmentTarget)}
         onRequestClose={() => {
-          if (pendingAction.current) return;
+          if (pendingAction.current || pendingAttachment.current) return;
           setActionError("");
           setReportMenu(undefined);
           setReportTarget(undefined);
           setEditing(undefined);
           setDeleting(undefined);
+          setAttachmentTarget(undefined);
         }}
       >
         {reportMenu ? (
@@ -525,8 +574,9 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
             />
             <View
               style={[styles.reportMenu, {
-                left: Math.max(reportMenuMargin, Math.min(reportMenu.right, windowWidth - reportMenuMargin) - reportMenuWidth),
-                top: Math.max(0, Math.min(reportMenu.bottom, windowHeight - reportMenuHeight * (reportMenu.ownedMemo ? 2 : 1) - reportMenuMargin)),
+                width: menuWidth,
+                left: Math.max(reportMenuMargin, Math.min(reportMenu.right, windowWidth - reportMenuMargin) - menuWidth),
+                top: Math.max(0, Math.min(reportMenu.bottom, windowHeight - reportMenuHeight * menuRows - reportMenuMargin)),
               }]}
             >
               {reportMenu.ownedMemo ? (
@@ -547,18 +597,60 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
                   </Pressable>
                 </>
               ) : (
-                <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
-                  setActionError("");
-                  setReportTarget(reportMenu.target);
-                  setReportMenu(undefined);
-                }}>
-                  <Text style={styles.reportMenuLabel}>신고하기</Text>
-                </Pressable>
+                <>
+                  {menuCanViewAttachments && <Pressable accessibilityRole="button" style={styles.menuAction} onPress={() => {
+                    if (reportMenu.attachmentMemoId === undefined) return;
+                    setAttachmentTarget(reportMenu.attachmentMemoId);
+                    setReportMenu(undefined);
+                  }}>
+                    <Text style={styles.editMenuLabel}>독서 흔적 보기</Text>
+                  </Pressable>}
+                  {menuCanReport && <Pressable accessibilityRole="button" style={[styles.menuAction, menuCanViewAttachments && styles.menuDivider]} onPress={() => {
+                    setActionError("");
+                    setReportTarget(reportMenu.target);
+                    setReportMenu(undefined);
+                  }}>
+                    <Text style={styles.reportMenuLabel}>신고하기</Text>
+                  </Pressable>}
+                </>
               )}
             </View>
           </View>
         ) : editing ? (
-          <MemoComposer embedded initialDraft={editing} serverMode={!!api} saving={submitting} saveError={actionError} onClose={() => setEditing(undefined)} onSave={saveEdit} />
+          <MemoComposer
+            embedded
+            initialDraft={editing}
+            serverMode={!!api}
+            saving={submitting}
+            saveError={actionError}
+            attachmentsBusy={attachmentsBusy}
+            attachmentEditor={api && editing.owned && (
+              <MemoAttachments
+                key={editing.id}
+                api={api}
+                memoId={editing.id}
+                editable
+                disabled={submitting}
+                onBusyChange={trackAttachmentBusy}
+              />
+            )}
+            onClose={() => setEditing(undefined)}
+            onSave={saveEdit}
+          />
+        ) : attachmentTarget !== undefined && api ? (
+          <View style={styles.modalBackdrop}>
+            <View style={[styles.modal, styles.attachmentModal]}>
+              <ScrollView>
+                <MemoAttachments
+                  key={attachmentTarget}
+                  api={api}
+                  memoId={attachmentTarget}
+                  editable={false}
+                />
+              </ScrollView>
+              <Button variant="secondary" onPress={() => setAttachmentTarget(undefined)}>닫기</Button>
+            </View>
+          </View>
         ) : deleting ? (
           <View style={styles.modalBackdrop}>
             <View style={styles.modal}>
@@ -628,7 +720,7 @@ const styles = StyleSheet.create({
   reportButton: { width: 44, minHeight: 44, marginRight: -10, alignItems: "center", justifyContent: "center", gap: 3 },
   menuDot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textPrimary },
   reportMenu: {
-    position: "absolute", width: reportMenuWidth,
+    position: "absolute",
     backgroundColor: colors.background, borderRadius: 6,
     borderWidth: 1, borderColor: colors.border,
   },
@@ -658,6 +750,7 @@ const styles = StyleSheet.create({
   plusVertical: { width: 2, height: 23, borderRadius: 1, backgroundColor: colors.surface },
   modalBackdrop: { flex: 1, justifyContent: "center", padding: 24, backgroundColor: "rgba(26,26,26,0.4)" },
   modal: { gap: 12, padding: 22, borderRadius: 24, backgroundColor: colors.background },
+  attachmentModal: { maxHeight: "85%" },
   deleteActions: { marginTop: 8, gap: 6 },
   modalButton: { minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: colors.textBackground },
   hidden: { display: "none" },

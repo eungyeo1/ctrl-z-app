@@ -1,3 +1,4 @@
+import { createMemoPhotoForm } from "@/features/memos/memoPhotoUpload";
 import type { ImagePickerAsset } from "expo-image-picker";
 
 export type QuoteBox = { x: number; y: number; w: number; h: number };
@@ -15,44 +16,8 @@ export type QuoteRecognition = {
   lines: QuoteLine[];
 };
 
-const maxPhotoBytes = 10 * 1024 * 1024;
-const imageTypesByExtension = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  heic: "image/heic",
-} as const;
-
-function getImageType(photo: ImagePickerAsset) {
-  const reportedType = (photo.file?.type || photo.mimeType)?.toLowerCase();
-  if (reportedType && reportedType !== "application/octet-stream") return reportedType;
-  const name = photo.file?.name || photo.fileName || photo.uri.split(/[?#]/)[0];
-  const extension = name.split(".").at(-1)?.toLowerCase() as keyof typeof imageTypesByExtension;
-  return imageTypesByExtension[extension];
-}
-
 export function createQuoteForm(photo: ImagePickerAsset) {
-  if ((photo.file?.size ?? photo.fileSize ?? 0) > maxPhotoBytes) {
-    throw new Error("10MB 이하의 사진을 선택해 주세요.");
-  }
-
-  const type = getImageType(photo);
-  if (!type || !Object.values(imageTypesByExtension).some((allowed) => allowed === type)) {
-    throw new Error("JPG, PNG, HEIC 사진을 선택해 주세요.");
-  }
-
-  const form = new FormData();
-  if (photo.file) {
-    const file = photo.file.type === type ? photo.file : new File([photo.file], photo.file.name, { type });
-    form.append("image", file);
-  } else {
-    form.append("image", {
-      uri: photo.uri,
-      name: photo.fileName || `quote.${type === "image/jpeg" ? "jpg" : type.split("/")[1]}`,
-      type,
-    } as unknown as Blob);
-  }
-  return form;
+  return createMemoPhotoForm(photo, "quote");
 }
 
 export function getQuoteWords(lines: QuoteLine[]) {

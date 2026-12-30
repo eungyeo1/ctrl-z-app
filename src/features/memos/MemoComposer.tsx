@@ -1,9 +1,11 @@
 import { Button, Dropdown } from "@/components/ui";
+import { addMemoPhoto, MemoPhotoPicker, prepareMemoPhoto } from "@/features/memos/MemoPhotoPicker";
 import { QuoteSelection, type QuotePhoto, type RecognizeQuote } from "@/features/memos/QuoteSelection";
+import type { PendingMemoPhoto } from "@/features/memos/memoPhotoUpload";
 import { colors, typography } from "@/theme";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View,
@@ -25,6 +27,7 @@ export type MemoDraft = {
   body: string;
   spoiler: boolean;
   attachmentUri?: string;
+  attachmentPhotos?: PendingMemoPhoto[];
 };
 
 type Props = {
@@ -36,24 +39,34 @@ type Props = {
   saving?: boolean;
   saveError?: string;
   recognizeQuote?: RecognizeQuote;
+  attachmentEditor?: ReactNode;
+  savedAttachmentEditor?: ReactNode;
+  attachmentsBusy?: boolean;
 };
 
-export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMode, saving, saveError, recognizeQuote }: Props) {
+export function MemoComposer({
+  onClose, onSave, initialDraft, embedded, serverMode, saving, saveError, recognizeQuote,
+  attachmentEditor, savedAttachmentEditor, attachmentsBusy,
+}: Props) {
   const [chapter, setChapter] = useState(initialDraft?.chapter?.toString() ?? (serverMode ? "" : chapters[0].value));
   const [quote, setQuote] = useState(initialDraft?.quote ?? "");
   const [body, setBody] = useState(initialDraft?.body ?? "");
   const [spoiler, setSpoiler] = useState(initialDraft?.spoiler ?? false);
   const [attachmentUri, setAttachmentUri] = useState(initialDraft?.attachmentUri);
+  const [attachmentPhotos, setAttachmentPhotos] = useState<PendingMemoPhoto[]>([]);
+  const [choosingAttachment, setChoosingAttachment] = useState(false);
+  const [preparingAttachment, setPreparingAttachment] = useState(false);
   const [quotePhoto, setQuotePhoto] = useState<QuotePhoto>();
   const [photoMenu, setPhotoMenu] = useState(false);
   const [photoError, setPhotoError] = useState("");
   const [picking, setPicking] = useState(false);
+  const photosBusy = picking || choosingAttachment || preparingAttachment || attachmentsBusy;
   const readOnlyLocation = !!initialDraft && !!serverMode;
   const chapterNumber = Number(chapter);
   const validChapter = /^[1-9][0-9]*$/.test(chapter) && Number.isSafeInteger(chapterNumber);
 
   async function pickPhoto(target: "quote" | "attachment", source: "camera" | "library") {
-    if (picking) return;
+    if (photosBusy || saving) return;
     setPicking(true);
     setPhotoError("");
     setPhotoMenu(false);
@@ -92,14 +105,14 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
   }
 
   function goBack() {
-    if (saving) return;
+    if (saving || photosBusy) return;
     if (quotePhoto) setQuotePhoto(undefined);
     else onClose();
   }
 
   function save() {
     const selectedChapter = chapters.find((option) => option.value === chapter);
-    if (!validChapter || !body.trim() || saving || picking) return;
+    if (!validChapter || !body.trim() || saving || photosBusy) return;
 
     onSave({
       chapter: chapterNumber,
@@ -108,7 +121,24 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
       body: body.trim(),
       spoiler,
       attachmentUri,
+      attachmentPhotos: attachmentPhotos.length > 0 ? attachmentPhotos : undefined,
     });
+  }
+
+  function applyQuote(selectedQuote: string) {
+    const photo = quotePhoto;
+    setQuote(selectedQuote.slice(0, bodyLimit));
+    setQuotePhoto(undefined);
+    if (!serverMode || !photo || photo === "sample") return;
+
+    setPreparingAttachment(true);
+    setPhotoError("");
+    void prepareMemoPhoto(photo).then((prepared) => {
+      setAttachmentPhotos((current) => addMemoPhoto(current, prepared));
+    }).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "사진을 준비하지 못했어요.";
+      setPhotoError(`인용문은 입력했어요. 사진 첨부를 확인해 주세요. ${message}`);
+    }).finally(() => setPreparingAttachment(false));
   }
 
   const content = (
@@ -117,15 +147,18 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
           <Pressable accessibilityRole="button" accessibilityLabel="뒤로" onPress={goBack} style={styles.back}>
             <View style={styles.chevron} />
           </Pressable>
-          {quotePhoto ? (
+          {savedAttachmentEditor ? (
+            <ScrollView contentContainerStyle={styles.content}>
+              <Text accessibilityRole="header" style={styles.title}>메모를 저장했어요</Text>
+              {savedAttachmentEditor}
+              <Button size="large" variant="secondary" disabled={attachmentsBusy} onPress={goBack}>닫기</Button>
+            </ScrollView>
+          ) : quotePhoto ? (
             <QuoteSelection
               photo={quotePhoto}
               initialQuote={quote}
               recognize={recognizeQuote}
-              onDone={(selectedQuote) => {
-                setQuote(selectedQuote.slice(0, bodyLimit));
-                setQuotePhoto(undefined);
-              }}
+              onDone={applyQuote}
             />
           ) : (
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -163,7 +196,7 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
                     placeholderTextColor={colors.textSecondary}
                     style={styles.quoteText}
                   />
-                  {!readOnlyLocation && <Button variant="secondary" size="small" disabled={picking || saving} onPress={() => setPhotoMenu((open) => !open)}>
+                  {!readOnlyLocation && <Button variant="secondary" size="small" disabled={photosBusy || saving} onPress={() => setPhotoMenu((open) => !open)}>
                     사진 촬영 · 업로드
                   </Button>}
                   {photoMenu && (
@@ -207,7 +240,20 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
                 <Text style={styles.label}>스포일러 표기</Text>
               </Pressable>
 
-              {!serverMode && <Button variant="secondary" size="large" disabled={picking} onPress={() => void pickPhoto("attachment", "library")}>
+              {attachmentEditor}
+              {serverMode && !initialDraft && (
+                <MemoPhotoPicker
+                  photos={attachmentPhotos}
+                  disabled={picking || preparingAttachment || saving}
+                  onAdd={(photo) => setAttachmentPhotos((current) => addMemoPhoto(current, photo))}
+                  onRemove={(key) => setAttachmentPhotos((current) => current.filter((photo) => photo.key !== key))}
+                  onPickingChange={setChoosingAttachment}
+                />
+              )}
+              {preparingAttachment && (
+                <Text accessibilityLiveRegion="polite" style={styles.label}>인용문에 쓴 사진을 준비하는 중이에요.</Text>
+              )}
+              {!serverMode && <Button variant="secondary" size="large" disabled={photosBusy} onPress={() => void pickPhoto("attachment", "library")}>
                 {attachmentUri ? "사진 메모 변경" : "사진 메모 첨부"}
               </Button>}
               {attachmentUri && (
@@ -218,7 +264,7 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
               )}
               {!!photoError && <Text accessibilityLiveRegion="polite" style={styles.error}>{photoError}</Text>}
               {!!saveError && <Text accessibilityRole="alert" style={styles.error}>{saveError}</Text>}
-              <Button size="large" loading={saving} disabled={!body.trim() || !validChapter || picking} onPress={save}>저장하기</Button>
+              <Button size="large" loading={saving} disabled={!body.trim() || !validChapter || photosBusy} onPress={save}>저장하기</Button>
             </ScrollView>
           )}
         </KeyboardAvoidingView>

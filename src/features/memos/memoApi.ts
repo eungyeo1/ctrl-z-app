@@ -1,4 +1,5 @@
 import { createQuoteForm, type QuoteRecognition } from "@/features/memos/quoteOcr";
+import { createMemoPhotoForm, type PendingMemoPhoto } from "@/features/memos/memoPhotoUpload";
 import type { ImagePickerAsset } from "expo-image-picker";
 import type { MemoDraft } from "./MemoComposer";
 import type { MemoReportDraft } from "./MemoReport";
@@ -25,6 +26,7 @@ export type ServerMemo = {
 };
 
 export type ClusterMemo = ServerMemo & { blurred: boolean };
+export type MemoAttachment = { attachment_id: number; url: string };
 
 export type ClusterSummary =
   | { blurred: false; text: string }
@@ -48,12 +50,29 @@ function clusterPath(clusterId: number) {
   return `/clusters/${clusterId}`;
 }
 
+function validId(id: number) {
+  return Number.isSafeInteger(id) && id > 0;
+}
+
+function attachmentsPath(memoId: number) {
+  if (!validId(memoId)) throw new Error("메모 정보를 확인할 수 없어요.");
+  return `/memos/${memoId}/attachments`;
+}
+
+function validAttachment(item?: MemoAttachment | null): item is MemoAttachment {
+  return !!item && validId(item.attachment_id) && typeof item.url === "string" && /^https?:\/\//i.test(item.url);
+}
+
 const reportReasons = { spam: "SPAM", abuse: "ABUSE", spoiler: "SPOILER", other: "OTHER" } as const;
 const ocrErrors: Record<string, string> = {
   INVALID_INPUT: "사진을 읽을 수 없어요. 다른 사진을 선택해 주세요.",
   FILE_TOO_LARGE: "10MB 이하의 사진을 선택해 주세요.",
   INVALID_FILE_TYPE: "JPG, PNG, HEIC 사진을 선택해 주세요.",
   OCR_FAILED: "글자를 인식하지 못했어요. 잠시 후 다시 시도해 주세요.",
+};
+const attachmentErrors = {
+  IMAGE_TOO_LARGE: "10MB 이하의 사진을 첨부해 주세요.",
+  ATTACHMENT_LIMIT_EXCEEDED: "이 메모에는 사진을 더 첨부할 수 없어요.",
 };
 
 export function createMemoApi(request: MemoRequest, roomId: number) {
@@ -130,8 +149,8 @@ export function createMemoApi(request: MemoRequest, roomId: number) {
       }
       return data.retry_count;
     },
-    create(draft: MemoDraft) {
-      return call<{ memo_id: number }>(roomPath, {
+    async create(draft: MemoDraft) {
+      const data = await call<{ memo_id: number }>(roomPath, {
         method: "POST",
         body: JSON.stringify({
           chapter: draft.chapter,
@@ -140,6 +159,40 @@ export function createMemoApi(request: MemoRequest, roomId: number) {
           is_spoiler: draft.spoiler,
         }),
       });
+      if (!data || !validId(data.memo_id)) throw new Error("저장한 메모의 정보를 확인할 수 없어요.");
+      return data;
+    },
+    async listAttachments(memoId: number, signal: AbortSignal) {
+      const data = await call<{ attachments: MemoAttachment[] }>(attachmentsPath(memoId), { signal });
+      if (!data || !Array.isArray(data.attachments) || data.attachments.some((item) => !validAttachment(item))) {
+        throw new Error("첨부 사진 목록을 확인할 수 없어요.");
+      }
+      return data.attachments;
+    },
+    async uploadAttachments(memoId: number, photos: PendingMemoPhoto[]) {
+      const path = attachmentsPath(memoId);
+      const uploaded: MemoAttachment[] = [];
+      for (const { file } of photos) {
+        try {
+          const data = await call<MemoAttachment>(path, {
+            method: "POST",
+            body: createMemoPhotoForm(file, "attachment"),
+          }, attachmentErrors);
+          if (!validAttachment(data)) throw new Error("첨부된 사진 정보를 확인할 수 없어요.");
+          uploaded.push(data);
+        } catch (error: unknown) {
+          return {
+            uploaded,
+            pending: photos.slice(uploaded.length),
+            error: error instanceof Error ? error.message : "사진을 첨부하지 못했어요.",
+          };
+        }
+      }
+      return { uploaded, pending: [] };
+    },
+    async deleteAttachment(attachmentId: number) {
+      if (!validId(attachmentId)) throw new Error("삭제할 사진 정보를 확인할 수 없어요.");
+      await call<null>(`/attachments/${attachmentId}`, { method: "DELETE" });
     },
     update(memoId: number, fields: { content?: string; is_spoiler?: boolean }) {
       return call<unknown>(`/memos/${memoId}`, { method: "PATCH", body: JSON.stringify(fields) });
