@@ -39,7 +39,7 @@ src/
 ### 서버에 아직 없는 것 (화면에서 처리한 방식)
 | 기능 | 지금 동작 |
 |---|---|
-| 알림 목록 (S-51) | 예시 알림 표시. API 가 생기면 `notifications.ts` 의 `NOTIFICATION_API_READY = true` |
+| 알림 목록 (S-51) | `GET /notifications` 연결 완료 (백엔드 PR #21 배포 전엔 빈 목록). 읽음 처리 API 가 없어서 읽음은 앱 안에서만 기억 → 생기면 `READ_API_READY = true` |
 | 내 프로필 `/users/me`, 아카이브, 내보내기, 로그아웃 | 백엔드 `feat/report-sanction` 브랜치에 있음 → 배포되면 바로 동작 (프로필은 그 전엔 홈 API 의 이름 사용) |
 | 마이페이지 메모 수 | 셀 API 가 없어서 `-` 표시 |
 | 책 요청 상태 조회 (S-33) | 요청 결과 화면이 주소 params 로 상태를 받음 |

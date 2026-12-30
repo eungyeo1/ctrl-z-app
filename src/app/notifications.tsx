@@ -40,7 +40,7 @@ export default function Notifications() {
   };
 
   const readAll = async () => {
-    await markAllNotificationsRead();
+    await markAllNotificationsRead((list.data ?? []).map((item) => item.id));
     list.reload();
   };
 

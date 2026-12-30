@@ -1,20 +1,22 @@
 // 알림센터 API (S-51)
 //
-// ⚠️ 백엔드에 알림 "목록 조회" API 가 아직 없어요. (알림은 서버 DB 에 쌓이고 있음)
-//    서버가 이미 만드는 알림: ROOM_SEAT_OFFERED(우선참여권, main), REPORT_RESULT·REPORT_SANCTION(신고, feat/report-sanction)
-//    아래 경로로 API 가 생기면 NOTIFICATION_API_READY 를 true 로 바꾸면 됩니다. (경로가 다르면 여기만 수정)
-//      GET   /notifications                → { notifications: ServerNotification[] }
+// 서버: GET /notifications → { notifications: ServerNotification[] }  (백엔드 은비님 PR #21, feat/new1229)
+//   서버가 만드는 알림: ROOM_SEAT_OFFERED(우선참여권), REPORT_RESULT·REPORT_SANCTION(신고) 등
+// ⚠️ 읽음 처리 API 는 아직 없어서, 읽음 표시는 앱 안에서만 기억합니다(앱을 끄면 초기화).
+//    서버에 생기면 READ_API_READY 를 true 로 (경로가 다르면 아래 두 함수만 수정)
 //      PATCH /notifications/{id}/read
 //      PATCH /notifications/read-all
-//    그 전까지는 화면 확인용 예시 알림을 보여줍니다.
 import type { Href } from "expo-router";
 
-import { roomPreviewHref } from "@/features/rooms/routes";
+import { roomHomeHref, roomPreviewHref } from "@/features/rooms/routes";
 import type { ApiResponse, AppNotification, NotificationType } from "@/types/models";
 
-import { mockResponse, ok, passError, request } from "./client";
+import { ok, passError, request } from "./client";
 
-export const NOTIFICATION_API_READY = false;
+export const READ_API_READY = false;
+
+// 앱 안에서 읽음 처리한 알림 id (읽음 API 가 생기기 전까지)
+const locallyRead = new Set<string>();
 
 // 서버 notification 테이블 (app/domains/notification/models.py)
 export interface ServerNotification {
@@ -29,6 +31,8 @@ export interface ServerNotification {
 // 서버 type → 앱 아이콘·제목
 const typeMap: Record<string, { type: NotificationType; title: string }> = {
   ROOM_SEAT_OFFERED: { type: "waitlist", title: "자리가 났어요!" },
+  ROOM_EXTENDED: { type: "roomSetting", title: "독서 기간 연장" },
+  ROOM_EXPIRING_SOON: { type: "deadline", title: "종료 임박" },
   REPORT_RESULT: { type: "reportResult", title: "신고 처리 결과" },
   REPORT_SANCTION: { type: "reportSanction", title: "제재 안내" },
   MEMO: { type: "memo", title: "새 메모" },
@@ -40,13 +44,13 @@ const typeMap: Record<string, { type: NotificationType; title: string }> = {
 };
 
 // 서버 deeplink → 앱 화면 주소
-// - /rooms/{id}   : 우선참여권 알림 → 참여 전 화면(미리보기)에서 참여하기
+// - /rooms/{id}   : 우선참여권(ROOM_SEAT_OFFERED)은 아직 참여 전이라 미리보기, 나머지(기간 연장·종료 임박)는 독서방 홈
 // - /reports/{id} : S-46 신고 처리 결과 / S-47 제재 안내 상세 (지현님 feature/memo-report-result 브랜치 화면)
 //                   TODO: 지현님 화면 주소가 /reports/[reportId] 가 아니면 여기만 바꿔 주세요.
-export function linkFromDeeplink(deeplink: string | null): Href | undefined {
+export function linkFromDeeplink(deeplink: string | null, type?: string): Href | undefined {
   if (!deeplink) return undefined;
   const room = deeplink.match(/^\/rooms\/(\d+)$/);
-  if (room) return roomPreviewHref(room[1]!);
+  if (room) return type === "ROOM_SEAT_OFFERED" ? roomPreviewHref(room[1]!) : roomHomeHref(room[1]!);
   const report = deeplink.match(/^\/reports\/(\d+)$/);
   if (report) return `/reports/${report[1]}` as Href;
   return deeplink as Href;
@@ -61,7 +65,7 @@ export const toNotification = (item: ServerNotification): AppNotification => {
     body: item.message,
     createdAt: item.created_at,
     read: item.is_read,
-    link: linkFromDeeplink(item.deeplink),
+    link: linkFromDeeplink(item.deeplink, item.type),
   };
 };
 
@@ -69,44 +73,18 @@ export const toNotification = (item: ServerNotification): AppNotification => {
 const KEEP_DAYS = 30;
 const isFresh = (item: AppNotification) => Date.now() - Date.parse(item.createdAt) < KEEP_DAYS * 24 * 60 * 60 * 1000;
 
-// ───────── 예시 알림 (API 준비 전) ─────────
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-const samples: AppNotification[] = [
-  {
-    id: "sample-1",
-    type: "waitlist",
-    title: "자리가 났어요! (예시)",
-    body: "기다리던 독서방에 자리가 났어요. 24시간 안에 참여해주세요.",
-    createdAt: hoursAgo(1),
-    read: false,
-  },
-  {
-    id: "sample-2",
-    type: "reportResult",
-    title: "신고 처리 결과 (예시)",
-    body: "신고하신 메모가 검토 후 삭제되었어요.",
-    createdAt: hoursAgo(5),
-    read: false,
-  },
-  {
-    id: "sample-3",
-    type: "bookRequest",
-    title: "책 등록 요청이 승인됐어요 (예시)",
-    body: "요청하신 책이 검색 결과에 추가됐어요.",
-    createdAt: hoursAgo(26),
-    read: true,
-    link: { pathname: "/books/request-result", params: { status: "approved", title: "요청하신 책" } },
-  },
-];
-
 // S-51-1 / S-51-2 알림 목록 (최신순)
 export async function getNotifications(): Promise<ApiResponse<AppNotification[]>> {
-  if (!NOTIFICATION_API_READY) {
-    return mockResponse(ok(samples.filter(isFresh).map((item) => ({ ...item }))));
-  }
   const res = await request<{ notifications: ServerNotification[] }>("/notifications");
-  if (!res.success || !res.data) return passError(res);
-  const list = res.data.notifications.map(toNotification).filter(isFresh);
+  if (!res.success || !res.data) {
+    // 서버에 아직 배포되지 않았으면(404, 서버 형식이 아닌 응답) 빈 목록으로
+    if (!res.error || res.error.code.startsWith("HTTP_")) return ok([]);
+    return passError(res);
+  }
+  const list = res.data.notifications
+    .map(toNotification)
+    .map((item) => (locallyRead.has(item.id) ? { ...item, read: true } : item))
+    .filter(isFresh);
   return ok(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
 }
 
@@ -117,20 +95,13 @@ export async function getUnreadCount(): Promise<ApiResponse<number>> {
 }
 
 export async function markNotificationRead(id: string): Promise<ApiResponse<null>> {
-  if (!NOTIFICATION_API_READY) {
-    const found = samples.find((item) => item.id === id);
-    if (found) found.read = true;
-    return ok(null);
-  }
+  locallyRead.add(id);
+  if (!READ_API_READY) return ok(null);
   return request<null>(`/notifications/${id}/read`, { method: "PATCH" });
 }
 
-export async function markAllNotificationsRead(): Promise<ApiResponse<null>> {
-  if (!NOTIFICATION_API_READY) {
-    samples.forEach((item) => {
-      item.read = true;
-    });
-    return ok(null);
-  }
+export async function markAllNotificationsRead(ids: string[] = []): Promise<ApiResponse<null>> {
+  ids.forEach((id) => locallyRead.add(id));
+  if (!READ_API_READY) return ok(null);
   return request<null>("/notifications/read-all", { method: "PATCH" });
 }
