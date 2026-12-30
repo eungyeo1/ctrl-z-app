@@ -1,5 +1,7 @@
 // S-02 비밀번호 재설정 요청 (피그마 시안 없음)
 // S-02-1 가입 이메일로 재설정 링크 발송 → 메일 링크가 앱의 S-32 화면을 엽니다.
+// 서버 PASSWORD_RESET_URL 이 앱 주소(ctrlzapp://password-reset-complete)로 설정돼 있지 않으면
+// 메일에 재설정 토큰만 오기 때문에, 토큰을 붙여 넣어 S-32 로 가는 입력칸도 둡니다.
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -19,6 +21,7 @@ export default function PasswordReset() {
   const [errorText, setErrorText] = useState<string>();
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [token, setToken] = useState("");
 
   const handleSend = async () => {
     const problem = checkEmail(email);
@@ -55,16 +58,27 @@ export default function PasswordReset() {
           <Button variant="tertiary" size="small" onPress={() => setSent(false)}>
             메일이 안 왔어요 · 다시 보내기
           </Button>
-          {/* 실제로는 메일 속 링크(딥링크)로 열리는 화면이라, 개발 중 확인용 버튼을 둡니다. */}
-          {__DEV__ ? (
+          {/* 메일 속 링크가 앱을 열지 못할 때: 메일에 적힌 토큰을 붙여 넣기 */}
+          <View style={styles.tokenBox}>
+            <TextField
+              label="메일 속 재설정 코드"
+              value={token}
+              onChangeText={setToken}
+              placeholder="링크가 열리지 않으면 코드를 붙여 넣어 주세요"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
             <Button
               variant="secondary"
               size="small"
-              onPress={() => router.push({ pathname: "/password-reset-complete", params: { token: "mock-reset-token" } })}
+              disabled={!token.trim()}
+              onPress={() =>
+                router.push({ pathname: "/password-reset-complete", params: { token: token.trim() } })
+              }
             >
-              (개발용) 메일 속 링크 열기
+              코드로 새 비밀번호 정하기
             </Button>
-          ) : null}
+          </View>
         </View>
       </Screen>
     );
@@ -104,6 +118,11 @@ export default function PasswordReset() {
 }
 
 const styles = StyleSheet.create({
+  tokenBox: {
+    alignSelf: "stretch",
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
   header: {
     gap: spacing.sm,
   },

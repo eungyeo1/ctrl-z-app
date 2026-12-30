@@ -4,8 +4,7 @@
 // S-01-2 카카오 / 구글 소셜 로그인 진입 (실서버 연동, 개발용 빌드에서만 동작)
 //        기존 회원이면 바로 로그인, 처음이면 약관 동의(S-31)로
 // 로그인에 성공하면 루트 레이아웃의 가드가 홈으로 보내줍니다. (router 이동 필요 없음)
-//
-// 목업 테스트 계정: test@ctrlz.com / password1!
+// 서버: POST /auth/login → 가입 안 된 이메일이면 USER_NOT_FOUND 로 회원가입 분기
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -15,7 +14,7 @@ import { Screen } from "@/components/layout/Screen";
 import { Button, TextField } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
 import { getSocialToken } from "@/features/auth/socialSdk";
-import { checkEmail as checkEmailExists, login, socialLogin, type LoginResult } from "@/services/api/auth";
+import { login, socialLogin, type LoginResult } from "@/services/api/auth";
 import { colors, radius, spacing, typography } from "@/theme";
 import type { ApiResponse, SocialProvider } from "@/types/models";
 import { notify } from "@/utils/notify";
@@ -31,12 +30,9 @@ export default function Login() {
   const [passwordError, setPasswordError] = useState<string>();
   const [loading, setLoading] = useState(false);
 
-  const finishLogin = (res: ApiResponse<LoginResult>) => {
-    if (!res.success || !res.data) {
-      setPasswordError(res.error?.message ?? "로그인하지 못했어요.");
-      return;
-    }
-    signIn(res.data.user, res.data.accessToken);
+  const finishLogin = async (result: LoginResult) => {
+    const profile = await signIn(result);
+    if (!profile.success) notify("로그인하지 못했어요", profile.error?.message);
   };
 
   // 처음 보는 이메일 → 입력한 이메일·비밀번호를 들고 약관 동의(S-31)로
@@ -62,26 +58,31 @@ export default function Login() {
       setEmailError(emailProblem);
       return;
     }
-    setLoading(true);
-    const check = await checkEmailExists(trimmed);
-    if (!check.success || !check.data) {
-      setLoading(false);
-      setEmailError(check.error?.message);
-      return;
-    }
-    if (!check.data.exists) {
-      setLoading(false);
-      startSignUp();
-      return;
-    }
     if (!password) {
-      setLoading(false);
       setPasswordError("비밀번호를 입력해 주세요.");
       return;
     }
-    const res = await login(trimmed, password);
+    setLoading(true);
+    const res: ApiResponse<LoginResult> = await login(trimmed, password);
+    if (res.success && res.data) {
+      await finishLogin(res.data);
+      setLoading(false);
+      return;
+    }
     setLoading(false);
-    finishLogin(res);
+    switch (res.error?.code) {
+      case "USER_NOT_FOUND": // 처음 보는 이메일 → 회원가입
+        startSignUp();
+        return;
+      case "INVALID_CREDENTIALS":
+        setPasswordError("비밀번호가 올바르지 않아요.");
+        return;
+      case "SOCIAL_ACCOUNT": // 카카오·구글로 가입한 계정
+        setEmailError("카카오 또는 구글로 가입한 계정이에요. 아래 소셜 로그인을 이용해 주세요.");
+        return;
+      default:
+        notify("로그인하지 못했어요", res.error?.message);
+    }
   };
 
   const handleSocial = async (provider: SocialProvider) => {
@@ -93,15 +94,17 @@ export default function Login() {
       return;
     }
     const res = await socialLogin(provider, sdk.token);
-    setLoading(false);
     if (!res.success || !res.data) {
+      setLoading(false);
       notify("로그인하지 못했어요", res.error?.message);
       return;
     }
     if (!res.data.isNewUser) {
-      signIn(res.data.login.user, res.data.login.accessToken);
+      await finishLogin(res.data.login);
+      setLoading(false);
       return;
     }
+    setLoading(false);
     // 처음 오는 소셜 계정 → 소셜 토큰을 들고 약관 동의로
     setSignupDraft({
       method: "social",

@@ -1,5 +1,6 @@
 // S-07 책 상세 (피그마 "책 정보")
-// 표지 + 제목·저자·출판사·연도·장르 + "독서방 N개 진행 중", 책 소개, 이 책의 독서방(둘러보기 / 새로 만들기)
+// 표지 + 제목·저자·ISBN·목차 수 + "독서방 N개 진행 중", 이 책의 독서방(둘러보기 / 새로 만들기)
+// 서버 책 정보에는 아직 출판사·연도·장르·소개가 없어서, 값이 있을 때만 보여줍니다.
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 
@@ -8,7 +9,7 @@ import { StateView } from "@/components/layout/StateView";
 import { Button } from "@/components/ui";
 import { BookCover } from "@/features/books/BookCover";
 import { useApi } from "@/hooks/useApi";
-import { getBook } from "@/services/api/books";
+import { getBook, getBookChapterCount } from "@/services/api/books";
 import { getRoomsByBook } from "@/services/api/rooms";
 import { colors, radius, spacing, typography } from "@/theme";
 import { notify } from "@/utils/notify";
@@ -19,6 +20,7 @@ export default function BookDetail() {
 
   const book = useApi(() => getBook(bookId), [bookId]);
   const rooms = useApi(() => getRoomsByBook(bookId), [bookId]);
+  const chapters = useApi(() => getBookChapterCount(bookId), [bookId]);
 
   if (book.loading || book.error || !book.data) {
     return (
@@ -39,9 +41,11 @@ export default function BookDetail() {
           <Text style={styles.title}>{data.title}</Text>
           <View>
             <Text style={styles.meta}>{data.author} 저자</Text>
-            <Text style={styles.meta}>{data.publisher} 출판</Text>
-            <Text style={styles.meta}>{data.publishedYear}</Text>
-            <Text style={styles.meta}>{data.genre}</Text>
+            {data.publisher ? <Text style={styles.meta}>{data.publisher} 출판</Text> : null}
+            {data.publishedYear ? <Text style={styles.meta}>{data.publishedYear}</Text> : null}
+            {data.genre ? <Text style={styles.meta}>{data.genre}</Text> : null}
+            {data.isbn ? <Text style={styles.meta}>ISBN {data.isbn}</Text> : null}
+            {chapters.data ? <Text style={styles.meta}>목차 {chapters.data}장</Text> : null}
           </View>
           {!rooms.loading ? (
             <View style={styles.chip}>
@@ -53,7 +57,7 @@ export default function BookDetail() {
         </View>
       </View>
 
-      <Text style={styles.description}>{data.description}</Text>
+      {data.description ? <Text style={styles.description}>{data.description}</Text> : null}
 
       <View style={styles.divider} />
 

@@ -61,12 +61,13 @@ export default function Terms() {
       }
       setLoading(true);
       const res = await signupSocial(draft);
-      setLoading(false);
       if (!res.success || !res.data) {
+        setLoading(false);
         notify("가입하지 못했어요", res.error?.message);
         return;
       }
-      signIn(res.data.user, res.data.accessToken, { needsOnboarding: true });
+      await signIn(res.data, { needsOnboarding: true });
+      setLoading(false);
       return;
     }
 

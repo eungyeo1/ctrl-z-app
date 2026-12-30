@@ -10,8 +10,8 @@ import { RoofCard } from "./RoofCard";
 
 interface RoomListItemProps {
   room: Room;
-  // 홈 추천처럼 여러 책의 방이 섞여 있을 때만 책 제목을 함께 보여줍니다.
-  book?: Book;
+  // 여러 책의 방이 섞여 있을 때만 책 제목을 함께 보여줍니다.
+  book?: Pick<Book, "title">;
   onPress: () => void;
 }
 
@@ -39,7 +39,7 @@ export function RoomListItem({ room, book, onPress }: RoomListItemProps) {
               <View style={styles.fullPill}>
                 <Text style={styles.fullText}>정원마감</Text>
               </View>
-              {room.waitingCount > 0 ? <Text style={styles.meta}>대기 {room.waitingCount}명</Text> : null}
+              {room.waitingCount ? <Text style={styles.meta}>대기 {room.waitingCount}명</Text> : null}
             </View>
           ) : (
             <Text style={styles.dday}>{deadlineText(room.endDate)}</Text>

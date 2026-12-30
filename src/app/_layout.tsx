@@ -49,8 +49,11 @@ export default function RootLayout() {
 // - 로그인 상태: 탭과 나머지 화면
 // 조건이 바뀌면 열 수 있는 첫 화면으로 자동 이동하므로, 로그인/로그아웃 후 따로 router 이동을 하지 않아도 됩니다.
 function RootNavigator() {
-  const { user, needsOnboarding } = useAuth();
+  const { ready, user, needsOnboarding } = useAuth();
   const loggedIn = !!user;
+
+  // 저장된 토큰으로 자동 로그인하는 동안은 빈 화면 (보통 1초 이내)
+  if (!ready) return null;
 
   return (
     <Stack

@@ -2,9 +2,11 @@
 // 주소: rooms/[roomId]/preview (참여 전 화면). 참여 후 방 안은 rooms/[roomId] = FE2 독서방 홈(S-13)
 // ⚠️ 피그마에 이 화면 시안이 없어서, 독서방 목록 카드(지붕 카드)와 책 정보 화면 스타일을 따라 만들었습니다.
 // ⚠️ 참여 후 들어가는 "독서방 홈(S-13)"은 FE2 담당이라, 지금은 참여 완료 안내까지만 처리합니다.
+// 서버: GET /rooms/{id} (my_member_status 로 버튼 결정), POST /rooms/{id}/join, /verify-password, /waitlist
 // 참여 버튼 분기:
-// - 비공개방 → S-12 비밀번호 시트 / 정원 초과 → S-34 대기열 시트
-// - 대기 중 → 순번 카드 + 대기 취소 / 우선참여권 → 바로 참여(S-34-2)
+// - 비공개방 → S-12 비밀번호 시트(통과하면 같은 비밀번호로 참여) / 정원 초과 → S-34 대기열 시트
+// - 대기 중 → 대기 카드 + 대기 취소. 참여하기를 누르면 우선참여권(S-34-2)이 있을 때만 서버가 들여보내 줌
+// - 강퇴된 방 → 참여 불가
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -32,8 +34,8 @@ const joinButtonLabel: Record<JoinState, string> = {
   private: "비밀번호 입력하고 참여하기",
   full: "대기열에 등록하기",
   joined: "독서방으로 들어가기",
-  waiting: "대기 중이에요",
-  priority: "우선 참여하기",
+  waiting: "자리가 났다면 참여하기",
+  kicked: "참여할 수 없는 독서방이에요",
 };
 
 export default function RoomDetail() {
@@ -41,6 +43,7 @@ export default function RoomDetail() {
   const { roomId } = useLocalSearchParams<{ roomId: string }>();
   const [joining, setJoining] = useState(false);
   const [sheet, setSheet] = useState<"password" | "waitlist" | null>(null);
+  const [waitPosition, setWaitPosition] = useState<number>();
 
   const detail = useApi(() => getRoomDetail(roomId), [roomId]);
 
@@ -62,11 +65,24 @@ export default function RoomDetail() {
   const { room, book, joinState } = detail.data;
   const isFull = room.memberCount >= room.capacity;
 
-  const join = async () => {
+  const join = async (password?: string) => {
     setJoining(true);
-    const res = await joinRoom(room.id);
+    const res = await joinRoom(room.id, { password });
     setJoining(false);
     if (!res.success) {
+      if (joinState === "waiting" && res.error?.code === "ROOM_FULL") {
+        notify("아직 자리가 나지 않았어요", "자리가 나면 알림으로 알려드릴게요.");
+        return;
+      }
+      if (res.error?.code === "PASSWORD_REQUIRED" || res.error?.code === "WRONG_PASSWORD") {
+        setSheet("password");
+        return;
+      }
+      if (res.error?.code === "ROOM_FULL") {
+        setSheet("waitlist");
+        detail.reload();
+        return;
+      }
       notify("참여하지 못했어요", res.error?.message);
       detail.reload();
       return;
@@ -78,12 +94,14 @@ export default function RoomDetail() {
   const handleJoin = () => {
     if (joinState === "private") setSheet("password");
     else if (joinState === "full") setSheet("waitlist");
-    else if (joinState === "joinable" || joinState === "priority") join();
+    else if (joinState === "joinable" || joinState === "waiting") join();
     else if (joinState === "joined") router.replace(roomHomeHref(room.id));
   };
 
   const handleLeaveWaitlist = async () => {
-    await leaveWaitlist(room.id);
+    const res = await leaveWaitlist(room.id);
+    if (!res.success) notify("대기를 취소하지 못했어요", res.error?.message);
+    setWaitPosition(undefined);
     detail.reload();
   };
 
@@ -94,7 +112,7 @@ export default function RoomDetail() {
         <Button
           size="large"
           loading={joining}
-          disabled={joinState === "waiting"}
+          disabled={joinState === "kicked"}
           onPress={handleJoin}
         >
           {joinButtonLabel[joinState]}
@@ -108,26 +126,21 @@ export default function RoomDetail() {
       <RoofCard>
         <Text style={styles.name}>{room.name}</Text>
         <Text style={styles.meta}>
-          방장 {room.ownerNickname} · {room.memberCount}/{room.capacity}명
+          {room.ownerNickname ? `방장 ${room.ownerNickname} · ` : ""}
+          {room.memberCount}/{room.capacity}명
         </Text>
         <Text style={styles.intro}>{room.intro}</Text>
         <View style={styles.cardBottom}>
           <MemberAvatars count={room.memberCount} />
           {isFull ? (
-            <Text style={styles.meta}>정원마감{room.waitingCount > 0 ? ` · 대기 ${room.waitingCount}명` : ""}</Text>
+            <Text style={styles.meta}>정원마감{room.waitingCount ? ` · 대기 ${room.waitingCount}명` : ""}</Text>
           ) : (
             <Text style={styles.deadline}>{deadlineText(room.endDate)}</Text>
           )}
         </View>
       </RoofCard>
 
-      {detail.data.waitlist && (joinState === "waiting" || joinState === "priority") ? (
-        <WaitlistInfo
-          entry={detail.data.waitlist}
-          priority={joinState === "priority"}
-          onLeave={handleLeaveWaitlist}
-        />
-      ) : null}
+      {joinState === "waiting" ? <WaitlistInfo position={waitPosition} onLeave={handleLeaveWaitlist} /> : null}
 
       <Pressable
         accessibilityRole="button"
@@ -140,7 +153,8 @@ export default function RoomDetail() {
             {book.title}
           </Text>
           <Text style={styles.meta}>
-            {book.author} · {book.totalChapters}장
+            {book.author}
+            {book.totalChapters ? ` · ${book.totalChapters}장` : ""}
           </Text>
         </View>
         <Icon name="chevron-forward" size={18} color={colors.textSecondary} />
@@ -153,28 +167,33 @@ export default function RoomDetail() {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>규칙</Text>
-        {room.rules.map((rule, index) => (
-          <Text key={rule} style={styles.body}>
-            {index + 1}. {rule}
-          </Text>
-        ))}
+        {room.rules.length ? (
+          room.rules.map((rule, index) => (
+            <Text key={`${index}-${rule}`} style={styles.body}>
+              {index + 1}. {rule}
+            </Text>
+          ))
+        ) : (
+          <Text style={styles.body}>정해진 규칙이 없어요.</Text>
+        )}
       </View>
 
       <PasswordSheet
         roomId={room.id}
         visible={sheet === "password"}
         onClose={() => setSheet(null)}
-        onVerified={() => {
+        onVerified={(password) => {
           setSheet(null);
-          join();
+          join(password);
         }}
       />
       <WaitlistSheet
         room={room}
         visible={sheet === "waitlist"}
         onClose={() => setSheet(null)}
-        onRegistered={() => {
+        onRegistered={(position) => {
           setSheet(null);
+          setWaitPosition(position);
           detail.reload();
         }}
       />

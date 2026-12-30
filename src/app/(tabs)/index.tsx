@@ -1,6 +1,7 @@
 // S-04 홈 (피그마 "홈 1", "홈 2")
 // - S-04-1 참여 중인 독서방 (지붕 카드)
-// - S-04-2 {닉네임} 님을 위한 추천 (책 표지 가로 스크롤) + 모집 중인 독서방
+// - S-04-2 {닉네임} 님을 위한 추천 (책 표지 가로 스크롤)
+// 서버: GET /home/active-rooms, GET /home/recommendations
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -14,11 +15,10 @@ import { useAuth } from "@/features/auth/AuthContext";
 import { BookCover } from "@/features/books/BookCover";
 import { SearchBar } from "@/features/books/SearchBar";
 import { MyRoomCard } from "@/features/rooms/MyRoomCard";
-import { RoomListItem } from "@/features/rooms/RoomListItem";
-import { roomHomeHref, roomPreviewHref } from "@/features/rooms/routes";
+import { roomHomeHref } from "@/features/rooms/routes";
 import { useApi } from "@/hooks/useApi";
 import { getRecommendedBooks } from "@/services/api/books";
-import { getMyRooms, getRecommendedRooms } from "@/services/api/rooms";
+import { getMyRooms } from "@/services/api/rooms";
 import { colors, spacing, typography } from "@/theme";
 
 // 홈에서는 참여 중인 방을 2개까지만 보여주고 나머지는 "전체보기"로 봅니다.
@@ -31,16 +31,13 @@ export default function Home() {
 
   const myRooms = useApi(getMyRooms, []);
   const books = useApi(getRecommendedBooks, []);
-  const rooms = useApi(getRecommendedRooms, []);
 
   // 다른 화면에서 방에 참여하고 돌아오면 목록을 새로 불러옵니다.
   const { reload: reloadMyRooms } = myRooms;
-  const { reload: reloadRooms } = rooms;
   useFocusEffect(
     useCallback(() => {
       reloadMyRooms();
-      reloadRooms();
-    }, [reloadMyRooms, reloadRooms]),
+    }, [reloadMyRooms]),
   );
 
   const nickname = user?.nickname;
@@ -85,7 +82,7 @@ export default function Home() {
         ) : myRooms.data?.length ? (
           myRooms.data
             .slice(0, showAllRooms ? undefined : MY_ROOM_PREVIEW)
-            .map((item) => <MyRoomCard key={item.room.id} item={item} onPress={() => router.push(roomHomeHref(item.room.id))} />)
+            .map((item) => <MyRoomCard key={item.roomId} item={item} onPress={() => router.push(roomHomeHref(item.roomId))} />)
         ) : (
           <StateView emptyMessage="아직 참여 중인 독서방이 없어요." />
         )}
@@ -94,8 +91,12 @@ export default function Home() {
       {/* S-04-2 추천 책 */}
       <View style={styles.section}>
         <SectionHeader title={nickname ? `${nickname} 님을 위한 추천` : "이런 책은 어때요?"} />
-        {books.loading ? (
+        {books.loading && !books.data ? (
           <StateView loading />
+        ) : books.error ? (
+          <StateView errorMessage={books.error.message} onRetry={books.reload} />
+        ) : !books.data?.length ? (
+          <StateView emptyMessage="아직 추천할 책이 없어요. 읽고 싶은 책을 검색해 보세요." />
         ) : (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bookRow}>
             {books.data?.map((book) => (
@@ -113,20 +114,6 @@ export default function Home() {
               </Pressable>
             ))}
           </ScrollView>
-        )}
-      </View>
-
-      {/* S-04-2 추천 독서방 (피그마에는 없음 — 기획 확인 후 유지/삭제) */}
-      <View style={styles.section}>
-        <SectionHeader title="지금 모집 중인 독서방" />
-        {rooms.loading && !rooms.data ? (
-          <StateView loading />
-        ) : rooms.data?.length ? (
-          rooms.data.map(({ room, book }) => (
-            <RoomListItem key={room.id} room={room} book={book} onPress={() => router.push(roomPreviewHref(room.id))} />
-          ))
-        ) : (
-          <StateView emptyMessage="모집 중인 독서방이 없어요." />
         )}
       </View>
     </Screen>

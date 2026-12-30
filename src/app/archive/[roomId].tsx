@@ -12,7 +12,8 @@ import { ArchiveStatusPill } from "@/features/archive/ArchiveStatusPill";
 import { ExportSheet } from "@/features/archive/ExportSheet";
 import { MemoTimelineItem } from "@/features/archive/MemoTimelineItem";
 import { BookCover } from "@/features/books/BookCover";
-import { periodText } from "@/features/rooms/format";
+import { shortDate } from "@/features/rooms/format";
+import { coverToneFor } from "@/services/api/mappers";
 import { useApi } from "@/hooks/useApi";
 import { getArchiveDetail } from "@/services/api/archive";
 import { colors, spacing, typography } from "@/theme";
@@ -31,18 +32,21 @@ export default function ArchiveDetail() {
   }
 
   const { entry, memos } = detail.data;
-  const { room, book, status } = entry;
+  const { status } = entry;
 
   return (
     <Screen edges={["bottom"]}>
       <View style={styles.header}>
-        <BookCover book={book} size="medium" />
+        <BookCover
+          book={{ title: entry.bookTitle, coverUrl: entry.coverUrl, coverTone: coverToneFor(entry.roomId) }}
+          size="medium"
+        />
         <View style={styles.headerInfo}>
           <ArchiveStatusPill status={status} />
-          <Text style={styles.title}>{book.title}</Text>
-          <Text style={styles.meta}>{book.author}</Text>
+          <Text style={styles.title}>{entry.bookTitle}</Text>
+          <Text style={styles.meta}>{entry.bookAuthor}</Text>
           <Text style={styles.meta}>
-            {room.name} · {periodText(room)}
+            {entry.roomName} · {shortDate(entry.endDate)}까지
           </Text>
         </View>
       </View>
@@ -79,7 +83,7 @@ export default function ArchiveDetail() {
         기록 내보내기
       </Button>
 
-      <ExportSheet roomId={room.id} visible={exportOpen} onClose={() => setExportOpen(false)} />
+      <ExportSheet roomId={entry.roomId} title={`${entry.bookTitle} · ${entry.roomName}`} visible={exportOpen} onClose={() => setExportOpen(false)} />
     </Screen>
   );
 }

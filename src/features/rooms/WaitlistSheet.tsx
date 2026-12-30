@@ -16,7 +16,7 @@ interface WaitlistSheetProps {
   room: Room;
   visible: boolean;
   onClose: () => void;
-  onRegistered: () => void;
+  onRegistered: (position?: number) => void;
 }
 
 export function WaitlistSheet({ room, visible, onClose, onRegistered }: WaitlistSheetProps) {
@@ -30,13 +30,13 @@ export function WaitlistSheet({ room, visible, onClose, onRegistered }: Waitlist
       notify("대기열에 등록하지 못했어요", res.error?.message);
       return;
     }
-    onRegistered();
+    onRegistered(res.data.position);
   };
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="정원이 가득 찼어요">
       <Text style={styles.description}>
-        지금 {room.waitingCount}명이 기다리고 있어요. 대기열에 등록하면 {room.waitingCount + 1}번째 순서가 돼요.
+        지금은 남은 자리가 없어요. 대기열에 등록할까요?
       </Text>
       <Text style={styles.note}>
         자리가 나면 순서대로 알림을 보내드려요. 알림을 받고 {PRIORITY_HOURS}시간 안에 참여하지 않으면 다음 순서로

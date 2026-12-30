@@ -1,6 +1,6 @@
 // S-12 비공개방 비밀번호 입력 (피그마 시안 없음)
-// S-12-1 비밀번호 검증 / S-12-2 5회 연속 틀리면 잠금
-// 목업 비밀번호: r2(새벽 독서 모임) → 1234
+// S-12-1 비밀번호 검증 / S-12-2 5회 연속 틀리면 잠금 (서버 기준 1분)
+// 서버: POST /rooms/{id}/verify-password → 통과하면 부모가 같은 비밀번호로 참여(join) 요청
 import { useState } from "react";
 import { StyleSheet, Text } from "react-native";
 
@@ -13,8 +13,11 @@ interface PasswordSheetProps {
   roomId: string;
   visible: boolean;
   onClose: () => void;
-  onVerified: () => void; // 통과하면 부모가 참여 처리
+  onVerified: (password: string) => void; // 통과하면 부모가 이 비밀번호로 참여 처리
 }
+
+// 서버 잠금 시간 (app/domains/room/service.py PASSWORD_LOCK)
+const LOCK_MS = 60 * 1000;
 
 const timeText = (iso: string) => {
   const date = new Date(iso);
@@ -39,24 +42,21 @@ export function PasswordSheet({ roomId, visible, onClose, onVerified }: Password
     setLoading(true);
     const res = await verifyRoomPassword(roomId, password);
     setLoading(false);
-    if (!res.success || !res.data) {
-      setErrorText(res.error?.message ?? "확인하지 못했어요.");
-      return;
-    }
-    const result = res.data;
-    if (result.ok) {
+    if (res.success) {
+      const verified = password;
       setPassword("");
       setErrorText(undefined);
-      onVerified();
+      onVerified(verified);
       return;
     }
     setPassword("");
-    if (result.lockedUntil) {
-      setLockedUntil(result.lockedUntil);
+    if (res.error?.code === "PASSWORD_LOCKED") {
+      setLockedUntil(new Date(Date.now() + LOCK_MS).toISOString());
       setErrorText(undefined);
-    } else {
-      setErrorText(`비밀번호가 맞지 않아요. (${result.attemptsLeft}번 더 시도할 수 있어요)`);
+      return;
     }
+    // WRONG_PASSWORD: 서버 메시지에 남은 횟수가 들어 있어요.
+    setErrorText(res.error?.message ?? "확인하지 못했어요.");
   };
 
   return (

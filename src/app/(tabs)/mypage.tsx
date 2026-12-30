@@ -83,7 +83,7 @@ export default function MyPage() {
         </View>
         <View style={styles.profileInfo}>
           <Text style={styles.nickname}>{user.nickname}</Text>
-          <Text style={styles.meta}>{sinceText(user.joinedAt)}</Text>
+          <Text style={styles.meta}>{user.joinedAt ? sinceText(user.joinedAt) : user.email}</Text>
         </View>
         {/* TODO: 피그마 "프로필 수정" 화면 — 담당 확인 필요 */}
         <Button variant="secondary" size="small" onPress={() => notify("프로필 수정은 준비 중이에요.")}>

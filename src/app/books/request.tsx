@@ -34,13 +34,23 @@ export default function BookRequestScreen() {
     const res = await requestBook({ title, author, isbn: digits || undefined });
     setLoading(false);
     if (!res.success || !res.data) {
+      if (res.error?.code === "BOOK_ALREADY_EXISTS") {
+        notify("이미 등록된 책이에요", "검색에서 제목이나 ISBN으로 찾아보세요.");
+        return;
+      }
       notify("요청하지 못했어요", res.error?.message);
       return;
     }
-    const { request, merged } = res.data;
     router.replace({
       pathname: "/books/request-result",
-      params: { requestId: request.id, merged: merged ? "1" : "0" },
+      params: {
+        requestId: res.data.requestId,
+        status: "pending",
+        merged: res.data.merged ? "1" : "0",
+        title: title.trim(),
+        author: author.trim(),
+        isbn: digits,
+      },
     });
   };
 

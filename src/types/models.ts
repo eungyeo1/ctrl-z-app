@@ -16,13 +16,12 @@ export interface ApiResponse<T> {
 }
 
 export interface User {
-  id: string;
+  id: string; // member_id
   email: string;
-  nickname: string;
-  bio?: string;
+  nickname: string; // 서버 profile.name (비어 있으면 이메일 앞부분)
   favoriteGenres: string[];
   readingPurposes: string[];
-  joinedAt: string; // YYYY-MM-DD
+  joinedAt?: string; // YYYY-MM-DD (서버에 아직 없음)
 }
 
 export type SocialProvider = "kakao" | "google";
@@ -41,104 +40,101 @@ export interface SignupDraft {
   agreements: { terms: boolean; privacy: boolean; marketing: boolean };
 }
 
-// 마이페이지 상단 숫자 3개
+// 마이페이지 상단 숫자 3개 (서버에 통계 API 가 없어서 다른 API 로 셀 수 있는 것만 채움, 없으면 null)
 export interface UserStats {
-  joinedRoomCount: number;
-  finishedBookCount: number;
-  memoCount: number;
+  joinedRoomCount: number | null;
+  finishedBookCount: number | null;
+  memoCount: number | null;
 }
 
+// 서버 BookResponse: book_id, title, writer, isbn, cover_image_url
+// 출판사·연도·장르·소개는 서버에 아직 없어서 선택값입니다.
 export interface Book {
   id: string;
-  isbn: string;
   title: string;
   author: string;
-  publisher: string;
-  publishedYear: number;
-  genre: string;
-  description: string;
-  totalChapters: number;
-  // 표지 이미지가 없을 때 쓰는 임시 표지 색 (목업 전용)
+  isbn?: string | null;
+  coverUrl?: string | null;
+  // 표지 이미지가 없을 때 쓰는 임시 표지 색 (id 로 정해짐)
   coverTone: "brown" | "cream" | "gray";
-  coverUrl?: string;
+  publisher?: string;
+  publishedYear?: number;
+  genre?: string;
+  description?: string;
+  totalChapters?: number;
 }
 
 export type RoomVisibility = "public" | "private";
 export type ReadingStatus = "reading" | "paused" | "finished";
 
+// 서버 RoomItem / RoomPreviewResponse
 export interface Room {
   id: string;
-  bookId: string;
+  bookId?: string;
   name: string;
   intro: string;
-  rules: string[];
+  rules: string[]; // 서버 rule(문자열)을 줄 단위로 나눔
   visibility: RoomVisibility;
   capacity: number;
   memberCount: number;
   startDate: string; // YYYY-MM-DD
   endDate: string; // YYYY-MM-DD
-  ownerNickname: string;
-  waitingCount: number; // 정원 초과 시 대기자 수
+  ownerNickname?: string; // 서버에 아직 없음
+  waitingCount?: number; // 서버에 아직 없음
 }
 
-// 내가 참여 중인 방 (홈·마이페이지에서 사용)
+// 내가 참여 중인 방 (S-04-1, 서버 /home/active-rooms)
 export interface MyRoom {
-  room: Room;
-  book: Book;
+  roomId: string;
+  roomName: string;
+  bookTitle: string;
+  bookAuthor: string;
+  coverUrl?: string | null;
   status: ReadingStatus;
   progress: number; // 0~100
   currentChapter: string; // 예: 3장 «눈물처럼 흐르는 죽음»
-  currentPage: number;
+  currentPage?: number | null;
   newMemoCount: number;
+  memberCount: number;
 }
 
-// 방 상세 화면에서 참여 버튼 상태를 정하는 값
-// waiting: 대기열 등록됨 / priority: 자리가 나서 우선참여권을 받음(S-34-2)
-export type JoinState = "joinable" | "joined" | "full" | "private" | "waiting" | "priority";
+// 방 상세 화면에서 참여 버튼 상태를 정하는 값 (서버 my_member_status 로 결정)
+// waiting: 대기 중 (우선참여권 여부는 서버가 알려주지 않아서, 참여를 눌러 보면 서버가 판단)
+// kicked: 강퇴된 방 → 재참여 불가 (S-47-2)
+export type JoinState = "joinable" | "joined" | "full" | "private" | "waiting" | "kicked";
 
 // 대기열 (S-34)
 export interface WaitlistEntry {
   roomId: string;
-  position: number; // 1부터
-  priorityUntil?: string; // ISO 시각. 있으면 우선참여권 보유 중
+  position?: number; // 대기 등록 직후에만 서버가 알려줌
 }
 
-// 비공개방 비밀번호 확인 결과 (S-12)
-export interface PasswordCheckResult {
-  ok: boolean;
-  attemptsLeft: number;
-  lockedUntil?: string; // ISO 시각. 5회 연속 실패 시
+// 책 등록 요청 (S-06) 결과 / 요청 결과 화면(S-33) 상태
+export interface BookRequestResult {
+  requestId: string;
+  merged: boolean; // 같은 책 요청이 이미 있어 합쳐짐 (S-06-2)
 }
-
-// 책 등록 요청 (S-06, S-33)
 export type BookRequestStatus = "pending" | "approved" | "rejected";
 
-export interface BookRequest {
-  id: string;
-  title: string;
-  author: string;
-  isbn?: string;
-  status: BookRequestStatus;
-  rejectReason?: string;
-  bookId?: string; // 승인되면 생성된 책 id
-  requesterCount: number; // 같은 ISBN 요청이 합쳐진 수 (S-06-2)
-}
-
-// 아카이브 (S-28, S-29)
+// 아카이브 (S-28, S-29) — 서버 ArchiveRoom / TimelineMemo
 export type ArchiveStatus = "reading" | "finished" | "stopped";
 
 export interface ArchiveEntry {
-  room: Room;
-  book: Book;
+  roomId: string;
+  roomName: string;
+  bookTitle: string;
+  bookAuthor: string;
+  coverUrl?: string | null;
   status: ArchiveStatus;
-  memoCount: number;
+  progress: number;
+  endDate: string; // YYYY-MM-DD
 }
 
 export interface Memo {
   id: string;
-  chapter: string;
-  page: number;
-  quote?: string;
+  chapter: string; // "3장"
+  page?: number | null;
+  quote?: string | null;
   body: string;
   createdAt: string; // ISO
 }
@@ -151,6 +147,9 @@ export type NotificationType =
   | "comment"
   | "reply"
   | "report"
+  | "reportResult" // 서버 REPORT_RESULT (S-46 신고 처리 결과)
+  | "reportSanction" // 서버 REPORT_SANCTION (S-47 제재 안내)
+  | "general" // 앱이 모르는 새 알림 종류
   | "deadline"
   | "roomSetting"
   | "bookRequest"

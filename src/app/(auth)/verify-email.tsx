@@ -3,8 +3,9 @@
 // 인증에 성공하면 가입 완료 + 로그인 → 가드가 독서 취향 설정(S-03)으로 보냅니다.
 //
 // 두 가지 경우에 들어와요.
-// 1) 이메일 가입: 약관 화면에서 이미 코드를 보냈고, 코드만 입력 (지금은 목업, 코드 123456)
-// 2) 소셜 가입 + 카카오에서 이메일을 못 받음: 이메일 입력 → 코드 받기 → 확인 → 소셜 가입 (실서버)
+// 1) 이메일 가입: 약관 화면에서 이미 코드를 보냈고, 코드만 입력 → 확인 → 이메일 가입
+// 2) 소셜 가입 + 카카오에서 이메일을 못 받음: 이메일 입력 → 코드 받기 → 확인 → 소셜 가입
+// 서버: /auth/email/verification-code(/confirm, /resend) → verification_token 으로 /auth/signup
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -14,12 +15,11 @@ import { StateView } from "@/components/layout/StateView";
 import { Button, TextField } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
 import {
-  confirmVerificationCodeServer,
-  resendVerificationCodeServer,
+  confirmVerificationCode,
+  resendVerificationCode,
   sendVerificationCode,
-  sendVerificationCodeServer,
+  signupEmail,
   signupSocial,
-  verifyCodeAndSignUp,
 } from "@/services/api/auth";
 import { colors, spacing, typography } from "@/theme";
 import { notify } from "@/utils/notify";
@@ -74,7 +74,7 @@ export default function VerifyEmail() {
       return;
     }
     setLoading(true);
-    const res = await sendVerificationCodeServer(targetEmail);
+    const res = await sendVerificationCode(targetEmail);
     setLoading(false);
     if (!res.success || !res.data) {
       setEmailError(res.error?.message ?? "인증코드를 보내지 못했어요.");
@@ -90,39 +90,28 @@ export default function VerifyEmail() {
       return;
     }
     setLoading(true);
-    if (isSocial) {
-      const confirmed = await confirmVerificationCodeServer(targetEmail, code);
-      if (!confirmed.success || !confirmed.data) {
-        setLoading(false);
-        setErrorText(confirmed.error?.message ?? "인증하지 못했어요.");
-        return;
-      }
-      const res = await signupSocial(signupDraft, {
-        email: targetEmail,
-        verificationToken: confirmed.data.verificationToken,
-      });
+    const confirmed = await confirmVerificationCode(targetEmail, code);
+    if (!confirmed.success || !confirmed.data) {
       setLoading(false);
-      if (!res.success || !res.data) {
-        setErrorText(res.error?.message ?? "가입하지 못했어요.");
-        return;
-      }
-      signIn(res.data.user, res.data.accessToken, { needsOnboarding: true });
+      setErrorText(confirmed.error?.message ?? "인증하지 못했어요.");
       return;
     }
-    const res = await verifyCodeAndSignUp(signupDraft, code);
-    setLoading(false);
+    const { verificationToken } = confirmed.data;
+    const res = isSocial
+      ? await signupSocial(signupDraft, { email: targetEmail, verificationToken })
+      : await signupEmail(signupDraft, verificationToken);
     if (!res.success || !res.data) {
-      setErrorText(res.error?.message ?? "인증하지 못했어요.");
+      setLoading(false);
+      setErrorText(res.error?.message ?? "가입하지 못했어요.");
       return;
     }
-    signIn(res.data.user, res.data.accessToken, { needsOnboarding: true });
+    await signIn(res.data, { needsOnboarding: true });
+    setLoading(false);
   };
 
   const handleResend = async () => {
     setResending(true);
-    const res = isSocial
-      ? await resendVerificationCodeServer(targetEmail)
-      : await sendVerificationCode(signupDraft.email);
+    const res = await resendVerificationCode(targetEmail);
     setResending(false);
     if (!res.success) {
       notify("다시 보내지 못했어요", res.error?.message);
@@ -215,7 +204,6 @@ export default function VerifyEmail() {
       </View>
 
       <Text style={styles.help}>메일이 오지 않았다면 스팸함을 확인하거나, 코드를 다시 받아 주세요.</Text>
-      {__DEV__ && !isSocial ? <Text style={styles.help}>개발용 목업 코드: 123456</Text> : null}
     </Screen>
   );
 }

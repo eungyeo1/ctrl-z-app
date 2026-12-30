@@ -1,14 +1,13 @@
 // S-50 아카이브 내보내기 (피그마 시안 없음)
 // S-50-1 포맷 선택(PDF / 이미지 / 텍스트) 후 생성 → S-50-2 공유 시트 호출
-// ⚠️ 목업: 지금은 세 포맷 모두 텍스트로 공유돼요. 실제 PDF·이미지 생성은
-//    expo-print / react-native-view-shot + expo-sharing 설치 후 연결 (또는 서버 생성 URL)
+// 파일은 서버가 만들어요 (PDF / SVG 이미지 / 텍스트). 받는 방법은 services/api/archive.ts 참고
 import { useState } from "react";
-import { Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { BottomSheet } from "@/components/layout/BottomSheet";
 import { Button } from "@/components/ui";
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { exportArchive } from "@/services/api/archive";
+import { exportAndShareArchive } from "@/services/api/archive";
 import { colors, radius, spacing, typography } from "@/theme";
 import type { ExportFormat } from "@/types/models";
 import { notify } from "@/utils/notify";
@@ -21,28 +20,24 @@ const formats: { value: ExportFormat; label: string; description: string; icon: 
 
 interface ExportSheetProps {
   roomId: string;
+  title: string; // 공유 시트 제목 (책 제목 등)
   visible: boolean;
   onClose: () => void;
 }
 
-export function ExportSheet({ roomId, visible, onClose }: ExportSheetProps) {
+export function ExportSheet({ roomId, title, visible, onClose }: ExportSheetProps) {
   const [format, setFormat] = useState<ExportFormat>("pdf");
   const [loading, setLoading] = useState(false);
 
   const handleExport = async () => {
     setLoading(true);
-    const res = await exportArchive(roomId, format);
+    const res = await exportAndShareArchive(roomId, format, title);
     setLoading(false);
-    if (!res.success || !res.data) {
+    if (!res.success) {
       notify("내보내지 못했어요", res.error?.message);
       return;
     }
-    try {
-      await Share.share({ title: res.data.fileName, message: res.data.text });
-      onClose();
-    } catch {
-      notify("공유하지 못했어요", "잠시 후 다시 시도해 주세요.");
-    }
+    onClose();
   };
 
   return (

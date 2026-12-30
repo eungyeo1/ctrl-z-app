@@ -12,6 +12,7 @@ import { ArchiveStatusPill } from "@/features/archive/ArchiveStatusPill";
 import { BookCover } from "@/features/books/BookCover";
 import { useApi } from "@/hooks/useApi";
 import { getArchive } from "@/services/api/archive";
+import { coverToneFor } from "@/services/api/mappers";
 import { colors, spacing, typography } from "@/theme";
 
 type Filter = "all" | "finished" | "stopped";
@@ -47,23 +48,26 @@ export default function ArchiveList() {
         <StateView emptyMessage="아직 기록이 없어요. 독서방을 끝까지 함께하면 여기에 남아요." />
       ) : (
         <View>
-          {visible.map(({ room, book, status, memoCount }) => (
+          {visible.map((entry) => (
             <Pressable
-              key={room.id}
+              key={entry.roomId}
               accessibilityRole="button"
-              onPress={() => router.push({ pathname: "/archive/[roomId]", params: { roomId: room.id } })}
+              onPress={() => router.push({ pathname: "/archive/[roomId]", params: { roomId: entry.roomId } })}
               style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             >
-              <BookCover book={book} size="small" />
+              <BookCover
+                book={{ title: entry.bookTitle, coverUrl: entry.coverUrl, coverTone: coverToneFor(entry.roomId) }}
+                size="small"
+              />
               <View style={styles.info}>
                 <Text style={styles.bookTitle} numberOfLines={1}>
-                  {book.title}
+                  {entry.bookTitle}
                 </Text>
                 <Text style={styles.meta} numberOfLines={1}>
-                  {book.author} · 메모 {memoCount}개
+                  {entry.roomName} · 진행률 {entry.progress}%
                 </Text>
               </View>
-              <ArchiveStatusPill status={status} />
+              <ArchiveStatusPill status={entry.status} />
               <Icon name="chevron-forward" size={18} color={colors.textSecondary} />
             </Pressable>
           ))}

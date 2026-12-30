@@ -1,43 +1,32 @@
-// 독서방 상세에서 보여주는 대기 상태 카드
-// - 대기 중: n번째 순서 + 대기 취소
-// - S-34-2 우선참여권: 남은 시간 + 포기(→ S-34-3 다음 순번으로 이월)
+// 독서방 상세에서 보여주는 대기 상태 카드 (S-34)
+// 서버 미리보기에는 "대기 중"인지만 있고 순번·우선참여권 여부가 없어서,
+// 순번은 방금 대기 등록했을 때만 보여줍니다. 자리가 나면 알림(S-34-2)이 오고, 참여하기를 누르면 서버가 판단해요.
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Icon } from "@/components/ui/Icon";
 import { colors, radius, spacing, typography } from "@/theme";
-import type { WaitlistEntry } from "@/types/models";
 
-// TODO: 우선참여권 유지 시간은 기획 확인 필요 (목업 24시간)
+// 우선참여권 유지 시간 (서버 app/domains/room/service.py 기준 24시간)
 export const PRIORITY_HOURS = 24;
 
-const hoursLeft = (iso: string) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / (60 * 60 * 1000)));
-
 interface WaitlistInfoProps {
-  entry: WaitlistEntry;
-  priority: boolean;
+  position?: number;
   onLeave: () => void;
 }
 
-export function WaitlistInfo({ entry, priority, onLeave }: WaitlistInfoProps) {
+export function WaitlistInfo({ position, onLeave }: WaitlistInfoProps) {
   return (
-    <View style={[styles.box, priority && styles.boxPriority]}>
+    <View style={styles.box}>
       <View style={styles.row}>
-        <Icon
-          name={priority ? "sparkles-outline" : "time-outline"}
-          size={18}
-          color={priority ? colors.success : colors.textSecondary}
-        />
-        <Text style={styles.title}>
-          {priority ? `자리가 났어요! ${hoursLeft(entry.priorityUntil!)}시간 안에 참여해 주세요` : `대기 ${entry.position}번째`}
-        </Text>
+        <Icon name="time-outline" size={18} color={colors.textSecondary} />
+        <Text style={styles.title}>{position ? `대기 ${position}번째` : "대기 중이에요"}</Text>
       </View>
       <Text style={styles.body}>
-        {priority
-          ? "시간 안에 참여하지 않으면 다음 순서로 넘어가요."
-          : `자리가 나면 알림을 보내드려요. 알림 후 ${PRIORITY_HOURS}시간 안에 참여하지 않으면 다음 순서로 넘어가요.`}
+        자리가 나면 알림을 보내드려요. 알림을 받고 {PRIORITY_HOURS}시간 안에 참여하기를 누르면 들어갈 수 있고, 지나면
+        다음 순서로 넘어가요.
       </Text>
       <Pressable accessibilityRole="button" onPress={onLeave} hitSlop={spacing.sm} style={styles.leave}>
-        <Text style={styles.leaveText}>{priority ? "참여 포기하기" : "대기 취소하기"}</Text>
+        <Text style={styles.leaveText}>대기 취소하기</Text>
       </Pressable>
     </View>
   );
@@ -49,9 +38,6 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     borderRadius: radius.xl,
     backgroundColor: colors.textBackground,
-  },
-  boxPriority: {
-    backgroundColor: colors.successBackground,
   },
   row: {
     flexDirection: "row",

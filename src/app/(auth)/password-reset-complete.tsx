@@ -11,6 +11,7 @@ import { Button, TextField } from "@/components/ui";
 import { useAuth } from "@/features/auth/AuthContext";
 import { resetPassword } from "@/services/api/auth";
 import { colors, spacing, typography } from "@/theme";
+import { notify } from "@/utils/notify";
 import { checkPassword, PASSWORD_RULE_TEXT } from "@/utils/validation";
 
 export default function PasswordResetComplete() {
@@ -42,13 +43,19 @@ export default function PasswordResetComplete() {
     if (problem || mismatch) return;
 
     setLoading(true);
-    const res = await resetPassword(token, password);
-    setLoading(false);
+    const res = await resetPassword(token, password, confirm);
     if (!res.success || !res.data) {
+      setLoading(false);
+      if (res.error?.code === "INVALID_RESET_TOKEN") {
+        notify("링크가 만료되었어요", "재설정 메일을 다시 요청해 주세요.");
+        router.replace("/password-reset");
+        return;
+      }
       setPasswordError(res.error?.message ?? "비밀번호를 바꾸지 못했어요.");
       return;
     }
-    signIn(res.data.user, res.data.accessToken);
+    await signIn(res.data);
+    setLoading(false);
   };
 
   return (

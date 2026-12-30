@@ -25,7 +25,8 @@ export function BookListItem({ book, onPress }: BookListItemProps) {
           {book.title}
         </Text>
         <Text style={styles.meta} numberOfLines={1}>
-          {book.author} · {book.publisher}
+          {book.author}
+          {book.isbn ? ` · ISBN ${book.isbn}` : ""}
         </Text>
       </View>
       <Icon name="chevron-forward" size={18} color={colors.textSecondary} />

@@ -10,25 +10,26 @@ import { RoofCard } from "./RoofCard";
 import { StatusPill } from "./StatusPill";
 
 export function MyRoomCard({ item, onPress }: { item: MyRoom; onPress: () => void }) {
-  const { room, book, status, progress, currentChapter, currentPage, newMemoCount } = item;
+  const { roomName, bookTitle, bookAuthor, memberCount, status, progress, currentChapter, currentPage, newMemoCount } =
+    item;
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>
       <RoofCard>
         <Text style={styles.name} numberOfLines={1}>
-          {room.name}
+          {roomName}
         </Text>
         <Text style={styles.meta} numberOfLines={1}>
-          {book.title} · {book.author}
+          {bookTitle} · {bookAuthor}
         </Text>
         <View style={styles.progress}>
           <ProgressBar value={progress} />
         </View>
         <Text style={styles.meta} numberOfLines={1}>
-          {currentChapter} · {currentPage}p · {progress}%
+          {currentChapter}{currentPage ? ` · ${currentPage}p` : ""} · {progress}%
         </Text>
         <View style={styles.bottom}>
           <View style={styles.memo}>
-            <MemberAvatars count={room.memberCount} />
+            <MemberAvatars count={memberCount} />
             <Text style={styles.meta}>{newMemoCount > 0 ? `새 메모 ${newMemoCount}개` : "새 메모 없음"}</Text>
           </View>
           <StatusPill status={status} />

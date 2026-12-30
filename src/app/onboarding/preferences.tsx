@@ -27,8 +27,8 @@ export default function Preferences() {
   const [loading, setLoading] = useState(false);
 
   const handleSave = async () => {
-    setLoading(true);
     if (!purpose) return;
+    setLoading(true);
     const res = await savePreferences(genres, purpose);
     setLoading(false);
     if (!res.success) {

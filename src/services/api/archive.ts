@@ -1,54 +1,81 @@
 // 아카이브 API (S-28 목록, S-29 상세 메모 타임라인, S-50 내보내기)
-import { mockArchive, mockBooks, mockMemos, mockRooms } from "@/mocks/data";
+// ⚠️ 서버 API 는 백엔드 feat/report-sanction 브랜치(mypage 도메인)에 있어요. 배포 전이면 404 가 납니다.
+import { File, Paths } from "expo-file-system";
+import * as Sharing from "expo-sharing";
+import { Platform, Share } from "react-native";
+
 import type { ApiResponse, ArchiveEntry, ExportFormat, Memo } from "@/types/models";
 
-import { fail, mockResponse, ok } from "./client";
+import { API_BASE_URL, fail, getAccessToken, ok, passError, request } from "./client";
+import { toArchiveEntry, toMemo, type ServerArchiveRoom, type ServerTimelineMemo } from "./mappers";
 
-const toEntry = ({ roomId, status, memoCount }: (typeof mockArchive)[number]): ArchiveEntry | null => {
-  const room = mockRooms.find((item) => item.id === roomId);
-  const book = room && mockBooks.find((item) => item.id === room.bookId);
-  return room && book ? { room, book, status, memoCount } : null;
-};
-
-// S-28-1 완독/중단(+읽는 중) 방 목록
-export function getArchive(): Promise<ApiResponse<ArchiveEntry[]>> {
-  // TODO(API): request<ArchiveEntry[]>("/archive")
-  const entries = mockArchive.map(toEntry).filter((entry): entry is ArchiveEntry => entry !== null);
-  return mockResponse(ok(entries));
+// S-28-1 완독 / 쉬는 중 / 종료된 방 목록
+export async function getArchive(): Promise<ApiResponse<ArchiveEntry[]>> {
+  const res = await request<{ rooms: ServerArchiveRoom[] }>("/users/me/archive");
+  if (!res.success || !res.data) return passError(res);
+  return ok(res.data.rooms.map(toArchiveEntry));
 }
 
 // S-29-1 본인이 남긴 메모를 시간순으로
-export function getArchiveDetail(roomId: string): Promise<ApiResponse<{ entry: ArchiveEntry; memos: Memo[] }>> {
-  // TODO(API): request(`/archive/${roomId}/memos`) — API 명세서 93번
-  const raw = mockArchive.find((item) => item.roomId === roomId);
-  const entry = raw && toEntry(raw);
-  if (!entry) return mockResponse(fail("ARCHIVE_NOT_FOUND", "기록을 찾을 수 없어요."));
-  const memos = [...mockMemos].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return mockResponse(ok({ entry, memos }));
+// 타임라인 API 에는 방 정보가 없어서, 목록 API 에서 같은 방을 찾아 함께 돌려줍니다.
+export async function getArchiveDetail(roomId: string): Promise<ApiResponse<{ entry: ArchiveEntry; memos: Memo[] }>> {
+  const [list, timeline] = await Promise.all([
+    getArchive(),
+    request<{ memos: ServerTimelineMemo[] }>(`/archive/${roomId}/timeline`),
+  ]);
+  if (!timeline.success || !timeline.data) return passError(timeline);
+  if (!list.success || !list.data) return passError(list);
+  const entry = list.data.find((item) => item.roomId === roomId);
+  if (!entry) return fail("ARCHIVE_NOT_FOUND", "기록을 찾을 수 없어요.");
+  const memos = timeline.data.memos.map(toMemo).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return ok({ entry, memos });
 }
 
-// S-50-1 포맷 선택 후 파일 생성
-// 목업에서는 텍스트 내용만 만들고, PDF·이미지는 실제 생성 대신 같은 텍스트를 돌려줍니다.
-// TODO(API): 서버에서 파일을 만들어 URL을 주는지, 앱에서 만드는지(expo-print / react-native-view-shot) 정해야 해요.
-export function exportArchive(
+const FILE_INFO: Record<ExportFormat, { extension: string; mimeType: string }> = {
+  pdf: { extension: "pdf", mimeType: "application/pdf" },
+  image: { extension: "svg", mimeType: "image/svg+xml" }, // 서버가 SVG 이미지로 만들어 줌
+  text: { extension: "txt", mimeType: "text/plain" },
+};
+
+// S-50-1 서버에서 파일 생성 → S-50-2 공유 시트
+// 1) POST /archive/{roomId}/export → export_id
+// 2) GET /archive/exports/{id} 로 준비 확인 (토큰도 이때 갱신됨)
+// 3) GET /archive/exports/{id}/file 을 로그인 토큰과 함께 받아서
+//    텍스트는 내용 그대로 공유, PDF·이미지는 파일로 저장해 공유
+export async function exportAndShareArchive(
   roomId: string,
   format: ExportFormat,
-): Promise<ApiResponse<{ fileName: string; text: string }>> {
-  const raw = mockArchive.find((item) => item.roomId === roomId);
-  const entry = raw && toEntry(raw);
-  if (!entry) return mockResponse(fail("ARCHIVE_NOT_FOUND", "기록을 찾을 수 없어요."));
+  title: string,
+): Promise<ApiResponse<null>> {
+  const created = await request<{ export_id: number }>(`/archive/${roomId}/export`, {
+    method: "POST",
+    body: JSON.stringify({ format }),
+  });
+  if (!created.success || !created.data) return passError(created);
+  const exportId = created.data.export_id;
 
-  const lines = [
-    `${entry.book.title} · ${entry.room.name}`,
-    `${entry.room.startDate} ~ ${entry.room.endDate}`,
-    "",
-    ...mockMemos.flatMap((memo) => [
-      `[${memo.chapter} · ${memo.page}p] ${memo.createdAt.slice(0, 10)}`,
-      ...(memo.quote ? [`“${memo.quote}”`] : []),
-      memo.body,
-      "",
-    ]),
-  ];
-  const extension = { pdf: "pdf", image: "png", text: "txt" }[format];
-  return mockResponse(ok({ fileName: `오두막책방_${entry.book.title}.${extension}`, text: lines.join("\n") }));
+  const ready = await request<{ download_url: string }>(`/archive/exports/${exportId}`);
+  if (!ready.success) return passError(ready);
+
+  const fileUrl = `${API_BASE_URL}/archive/exports/${exportId}/file`;
+  const headers: Record<string, string> = { Authorization: `Bearer ${getAccessToken() ?? ""}` };
+  const { extension, mimeType } = FILE_INFO[format];
+
+  try {
+    if (format === "text" || Platform.OS === "web") {
+      const res = await fetch(fileUrl, { headers });
+      if (!res.ok) return fail(`HTTP_${res.status}`, "파일을 받지 못했어요.");
+      await Share.share({ title, message: await res.text() });
+      return ok(null);
+    }
+
+    const destination = new File(Paths.cache, `odumak-archive-${exportId}.${extension}`);
+    if (destination.exists) destination.delete();
+    const file = await File.downloadFileAsync(fileUrl, destination, { headers });
+    if (!(await Sharing.isAvailableAsync())) return fail("SHARE_UNAVAILABLE", "이 기기에서는 공유할 수 없어요.");
+    await Sharing.shareAsync(file.uri, { mimeType, dialogTitle: title });
+    return ok(null);
+  } catch {
+    return fail("EXPORT_FAILED", "파일을 받거나 공유하지 못했어요. 잠시 후 다시 시도해 주세요.");
+  }
 }

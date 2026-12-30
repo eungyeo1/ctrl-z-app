@@ -26,7 +26,7 @@ export function MemoTimelineItem({ memo, showDate, isLast }: MemoTimelineItemPro
         {showDate ? <Text style={styles.date}>{monthDay(memo.createdAt)}</Text> : null}
         <View style={styles.card}>
           <Text style={styles.meta}>
-            {memo.chapter} · {memo.page}p · {clock(memo.createdAt)}
+            {memo.chapter}{memo.page ? ` · ${memo.page}p` : ""} · {clock(memo.createdAt)}
           </Text>
           {memo.quote ? (
             <View style={styles.quote}>
