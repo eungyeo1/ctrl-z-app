@@ -1,5 +1,5 @@
 import { Button, Dropdown } from "@/components/ui";
-import { QuoteSelection, sampleQuotePhoto, type QuotePhoto } from "@/features/memos/QuoteSelection";
+import { QuoteSelection, type QuotePhoto, type RecognizeQuote } from "@/features/memos/QuoteSelection";
 import { colors, typography } from "@/theme";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
@@ -35,9 +35,10 @@ type Props = {
   serverMode?: boolean;
   saving?: boolean;
   saveError?: string;
+  recognizeQuote?: RecognizeQuote;
 };
 
-export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMode, saving, saveError }: Props) {
+export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMode, saving, saveError, recognizeQuote }: Props) {
   const [chapter, setChapter] = useState(initialDraft?.chapter?.toString() ?? (serverMode ? "" : chapters[0].value));
   const [quote, setQuote] = useState(initialDraft?.quote ?? "");
   const [body, setBody] = useState(initialDraft?.body ?? "");
@@ -66,17 +67,22 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
         }
       }
 
-      const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.8 };
+      const forOcr = target === "quote" && !!recognizeQuote;
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ["images"],
+        quality: forOcr ? 1 : 0.8,
+        preferredAssetRepresentationMode: forOcr ? ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current : undefined,
+      };
       const result = source === "camera"
         ? await ImagePicker.launchCameraAsync(options)
         : await ImagePicker.launchImageLibraryAsync(options);
       if (result.canceled) return;
 
-      const { uri, width, height } = result.assets[0];
+      const photo = result.assets[0];
       if (target === "quote") {
-        setQuotePhoto({ source: { uri }, aspectRatio: width > 0 && height > 0 ? width / height : 1 });
+        setQuotePhoto(photo);
       } else {
-        setAttachmentUri(uri);
+        setAttachmentUri(photo.uri);
       }
     } catch {
       setPhotoError("사진을 열지 못했어요. 다시 시도해 주세요.");
@@ -115,8 +121,9 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
             <QuoteSelection
               photo={quotePhoto}
               initialQuote={quote}
+              recognize={recognizeQuote}
               onDone={(selectedQuote) => {
-                setQuote(selectedQuote);
+                setQuote(selectedQuote.slice(0, bodyLimit));
                 setQuotePhoto(undefined);
               }}
             />
@@ -163,11 +170,11 @@ export function MemoComposer({ onClose, onSave, initialDraft, embedded, serverMo
                     <View style={styles.photoOptions}>
                       <Button variant="tertiary" onPress={() => void pickPhoto("quote", "camera")}>사진 촬영</Button>
                       <Button variant="tertiary" onPress={() => void pickPhoto("quote", "library")}>사진 선택</Button>
-                      <Button variant="tertiary" onPress={() => {
+                      {!serverMode && <Button variant="tertiary" onPress={() => {
                         setPhotoMenu(false);
                         setPhotoError("");
-                        setQuotePhoto(sampleQuotePhoto);
-                      }}>샘플로 체험</Button>
+                        setQuotePhoto("sample");
+                      }}>샘플로 체험</Button>}
                     </View>
                   )}
                 </View>

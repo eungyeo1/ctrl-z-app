@@ -458,7 +458,16 @@ export function MemoFeed({ server }: { server?: MemoServer }) {
         <View style={styles.plusHorizontal} />
         <View style={styles.plusVertical} />
       </Pressable>}
-      {writing && <MemoComposer serverMode={!!api} saving={submitting} saveError={actionError} onClose={() => setWriting(false)} onSave={saveDraft} />}
+      {writing && (
+        <MemoComposer
+          serverMode={!!api}
+          recognizeQuote={api?.recognizeQuote}
+          saving={submitting}
+          saveError={actionError}
+          onClose={() => setWriting(false)}
+          onSave={saveDraft}
+        />
+      )}
       <Modal
         transparent
         statusBarTranslucent

@@ -41,3 +41,11 @@ import { request } from "@/services/api/client";
 `roomId`는 서버의 독서방 ID, `memberId`는 로그인 응답의 회원 ID입니다. 공통 요청 함수가 Bearer 토큰과 토큰 갱신을 담당합니다. 메모 피드는 API 요청 경로에 `/api`를 붙이지 않으므로 공통 클라이언트의 기본 주소에서 처리합니다.
 
 서버 모드에서는 메모 목록과 페이지 이동, 작성·수정·삭제, 스포일러 열람 및 메모 신고를 실제 API로 처리합니다. 기존 예시 경로의 `MemoFeed`는 화면 미리보기용 샘플을 표시합니다.
+
+메모 작성의 인용문 OCR(96번)은 같은 `request`로 `POST /ocr/quote`에 `image` 파일을 담은 `FormData`를 보냅니다. 공통 클라이언트가 JSON 헤더를 기본으로 붙이는 경우, 아래처럼 기본 헤더 조건을 바꿔 주세요. Bearer 인증 헤더는 그대로 전달합니다.
+
+```ts
+...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+```
+
+브라우저와 React Native가 multipart 경계값을 붙이므로 OCR 호출에는 `Content-Type`을 직접 설정하지 않습니다.
